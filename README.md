@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/media/wordpulse-logo.png" alt="Wordpulse logo" width="112">
+
 # WordPulse
 
 **Live, word-by-word lyrics for whatever you're playing, right on your Windows desktop.**
