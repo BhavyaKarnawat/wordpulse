@@ -34,7 +34,7 @@ def parse_args(argv=None):
     parser.add_argument("--desktop", action="store_true", help="Floating window mode for this run")
     parser.add_argument("--pin", action="store_true", help="Keep the floating window on top")
     parser.add_argument("--mode", choices=list(MODES), help="Display mode for this run (default: saved setting)")
-    parser.add_argument("--offset", type=int, help="Global timing offset in milliseconds")
+    parser.add_argument("--offset", type=int, help="Global timing offset in milliseconds. Positive values show words earlier.")
     parser.add_argument("--no-tray", action="store_true", help="No tray icon")
     parser.add_argument("--no-keep-awake", action="store_true", help="Let the display sleep while music plays")
     parser.add_argument("--settings", action="store_true", help="Open the settings window on start")
@@ -86,6 +86,14 @@ def run_screensaver(cmd: str, store: ConfigStore) -> None:
 def main(argv=None):
     """Runs the app; any failure ends in a readable message, never a silent exit."""
     try:
+        if sys.platform == "win32":
+            # Opt in before WinForms selects system-only scaling. Otherwise
+            # Windows stretches the WebView bitmap on mixed-DPI desktops.
+            import ctypes
+            try:
+                ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+            except (AttributeError, OSError):
+                pass  # Older Windows versions use the WebView host default.
         _main(argv)
     except SystemExit:
         raise
@@ -128,6 +136,7 @@ def _main(argv=None):
         return
 
     args = parse_args(argv)
+    demo_mode = args.demo or os.environ.get("WORDPULSE_DEMO") == "1"
     if _mutex(r"Local\WordPulseSingleInstance"):
         # already running: bring up its settings instead of silently doing nothing
         if not system.signal_running_instance():
@@ -136,7 +145,7 @@ def _main(argv=None):
 
     # If start-with-Windows is on, keep it pointing at wherever the app lives now
     try:
-        if autostart.is_enabled():
+        if not demo_mode and autostart.is_enabled():
             autostart.set_enabled(True)
     except OSError:
         pass
@@ -154,7 +163,7 @@ def _main(argv=None):
         settings.timing_offset_ms = args.offset
     if args.no_keep_awake:
         settings.keep_awake = False
-    settings.mock_mode = args.demo or os.environ.get("WORDPULSE_DEMO") == "1"
+    settings.mock_mode = demo_mode
 
     log.info("Starting WordPulse (mode=%s, style=%s, demo=%s)", settings.display_mode.value,
              settings.display_style.value, settings.mock_mode)

@@ -65,6 +65,10 @@ class AudioAnalyzer:
         snap["listened_s"] = round(self.listened_s, 1)
         return snap
 
+    def lyric_onsets(self):
+        with self._lock:
+            return list(self.tracker.lyric_onsets) if self.active and self.tracker else []
+
     # ------------------------------------------------------------------ capture loop
     def _run(self):
         pa = None
@@ -84,8 +88,10 @@ class AudioAnalyzer:
                 with self._lock:
                     if not self.tracker or self.tracker.sr != sr:
                         self.tracker = BeatTracker(sr=sr, hop=hop)
+                    self.tracker.lyric_onsets.clear()
                 stream = pa.open(format=pyaudio.paFloat32, channels=ch, rate=sr, input=True,
                                  input_device_index=dev["index"], frames_per_buffer=hop)
+                audio_end = None
                 self.status = "listening"
                 if last_problem:
                     log.info("Audio output is back")
@@ -94,15 +100,18 @@ class AudioAnalyzer:
                 try:
                     while self.active and not self._stop.is_set():
                         # Windows sends nothing at all while the output is silent; don't block on it
-                        if stream.get_read_available() < hop:
+                        available = stream.get_read_available()
+                        if available < hop:
                             time.sleep(0.01)
                             continue
                         raw = stream.read(hop, exception_on_overflow=False)
-                        now = time.monotonic()
+                        measured = time.monotonic() - (available - hop) / sr
+                        expected = audio_end + hop / sr if audio_end is not None else measured
+                        audio_end = expected if abs(measured - expected) < 0.06 else measured
                         block = np.frombuffer(raw, dtype=np.float32)
                         mono = block.reshape(-1, ch).mean(axis=1) if ch > 1 else block
                         with self._lock:
-                            self.tracker.feed(mono, now)
+                            self.tracker.feed(mono, audio_end)
                             self.listened_s += len(mono) / sr
                 finally:
                     stream.stop_stream()

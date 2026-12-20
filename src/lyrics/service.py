@@ -3,11 +3,14 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from difflib import SequenceMatcher
 from pathlib import Path
+from statistics import median
 from typing import Optional
 from src.core.icon_mapper import LyricIconMapper
 from src.core.parser import LRCParser
@@ -50,7 +53,7 @@ class LyricsService:
         self.parser = parser or LRCParser()
         self.icon_mapper = icon_mapper or LyricIconMapper()
         self._providers = None                # syncedlyrics sources, built on first use
-        self.last_fetch_offline = self.last_fetch_partial = False
+        self._cache_lock = threading.RLock()
 
     def _normalize_key(self, title: str, artist: str) -> str:
         clean_title = re.sub(r"[\(\[].*?[\)\]]", "", title)  # Strip (Remastered), [Live], etc.
@@ -82,21 +85,100 @@ class LyricsService:
         r_dur = float(r.get("duration") or 0)
         return not (duration > 0 and r_dur > 0 and abs(r_dur - duration) > 5)
 
-    def _fetch_lrclib(self, title: str, artist: str, duration: float = 0.0):
+    def _supported_lrclib_timing(self, release: dict, title: str, artist: str, duration: float) -> str:
+        """Prefer a published timing supported by other copies of the same recording."""
+        original = release["syncedLyrics"]
+        original_doc = self.parser.parse(original)
+        if original_doc.has_word_sync or not duration or abs(float(release["duration"]) - duration) > 0.75:
+            return original
+
+        query = urllib.parse.urlencode({"q": f"{title} {artist}"})
+        try:
+            rows = self._http_json(f"{self.LRCLIB_SEARCH_URL}?{query}", timeout=4)
+        except (OSError, ValueError):
+            return original
+        if not isinstance(rows, list):
+            return original
+
+        def artist_key(name):
+            name = re.sub(r"^(.+),\s*the$", r"the \1", (name or "").strip(), flags=re.I)
+            return self._simple(name)
+
+        def timeline(doc):
+            return tuple((self._simple(line.text), line.start_time) for line in doc.lines if line.text.strip())
+
+        def distance(a, b):
+            matcher = SequenceMatcher(None, [text for text, _ in a], [text for text, _ in b], autojunk=False)
+            gaps = [abs(a[x + i][1] - b[y + i][1])
+                    for x, y, n in matcher.get_matching_blocks() for i in range(n)]
+            if len(gaps) < max(12, 0.64 * max(len(a), len(b))):
+                return None
+            typical = median(gaps)
+            return typical if typical <= 1.2 else None
+
+        baseline = timeline(original_doc)
+        candidates = {baseline: original}
+        for row in rows:
+            if not isinstance(row, dict) or row.get("instrumental"):
+                continue
+            if self._simple(row.get("trackName")) != self._simple(title) or artist_key(row.get("artistName")) != artist_key(artist):
+                continue
+            try:
+                length = float(row.get("duration") or 0)
+            except (ValueError, TypeError):
+                continue
+            raw = row.get("syncedLyrics")
+            if not isinstance(raw, str) or not raw or abs(length - duration) > 0.75:
+                continue
+            doc = self.parser.parse(raw)
+            timing = timeline(doc)
+            if timing and timing not in candidates and distance(baseline, timing) is not None:
+                candidates[timing] = raw
+            if len(candidates) >= 8:
+                break
+        if len(candidates) < 4:
+            return original
+
+        scores = {}
+        for entry in candidates:
+            gaps = [distance(entry, peer) for peer in candidates if peer != entry]
+            if any(gap is None for gap in gaps):
+                return original
+            scores[entry] = median(gaps)
+        best = min(scores, key=scores.get)
+        return candidates[best] if scores[baseline] - scores[best] >= 0.10 else original
+
+    def _fetch_lrclib(self, title: str, artist: str, duration: float = 0.0, album: str = ""):
         """LRCLIB exact lookup, then a checked search. Returns (synced, plain, reachable)."""
         params = {"track_name": title, "artist_name": artist}
+        if album:
+            try:
+                release = self._http_json(
+                    f"{self.LRCLIB_GET_URL}?{urllib.parse.urlencode(dict(params, album_name=album))}", timeout=4
+                )
+                length = float(release.get("duration") or 0)
+                # A player can report a slightly shortened timeline for the same release.
+                tolerance = min(6.0, max(2.5, duration * 0.025))
+                if (release.get("syncedLyrics") and self._simple(release.get("albumName")) == self._simple(album)
+                        and self._simple(release.get("trackName")) == self._simple(title)
+                        and self._is_match(release, title, artist, 0)
+                        and (not duration or length > 0 and abs(length - duration) <= tolerance)):
+                    return self._supported_lrclib_timing(release, title, artist, duration), None, True
+            except (AttributeError, TypeError, ValueError, OSError):
+                pass
+            params["album_name"] = album
         if duration > 0:
-            params["duration"] = str(int(duration))
+            params["duration"] = str(round(duration))
         plain, reached = None, False
 
         try:
             data = self._http_json(f"{self.LRCLIB_GET_URL}?{urllib.parse.urlencode(params)}", timeout=4)
             reached = True
-            if data.get("syncedLyrics"):
+            if data.get("syncedLyrics") and (not album or self._is_match(data, title, artist, duration)):
                 return data["syncedLyrics"], None, True
             plain = data.get("plainLyrics") or None
-        except urllib.error.HTTPError:
-            reached = True           # the server answered (e.g. 404 = not in its database)
+        except urllib.error.HTTPError as error:
+            reached = error.code == 404
         except Exception:
             pass                     # no connection, DNS failure, timeout...
 
@@ -106,12 +188,15 @@ class LyricsService:
             reached = True
             matches = [r for r in results if isinstance(r, dict) and self._is_match(r, title, artist, duration)] \
                 if isinstance(results, list) else []
+            if album:
+                matches.sort(key=lambda r: (self._simple(r.get("albumName")) != self._simple(album),
+                                             abs(float(r.get("duration") or 0) - duration) if duration else 0))
             for r in matches:
                 if r.get("syncedLyrics"):
                     return r["syncedLyrics"], None, True
             plain = plain or next((r["plainLyrics"] for r in matches if r.get("plainLyrics")), None)
-        except urllib.error.HTTPError:
-            reached = True
+        except urllib.error.HTTPError as error:
+            reached = reached or error.code == 404
         except Exception:
             pass
         return None, plain, reached
@@ -132,18 +217,16 @@ class LyricsService:
             self._providers = made
         return self._providers
 
-    def _fetch_online(self, title: str, artist: str, duration: float = 0.0):
+    def _fetch_online(self, title: str, artist: str, duration: float = 0.0, album: str = ""):
         """Tries every source until one has synced lyrics; plain text only if none do.
 
-        Returns (raw_lrc, source). Sets last_fetch_offline when no source could be reached,
-        and last_fetch_partial when some failed (so "not found" isn't remembered).
+        Returns (raw_lrc, source), with Offline or Partial for failed lookups.
         """
         clean_title = re.sub(r"[\(\[].*?[\)\]]", "", title).strip()
-        self.last_fetch_offline = self.last_fetch_partial = False
         plain = None
         unreachable = 0
 
-        synced, lr_plain, reached = self._fetch_lrclib(clean_title, artist, duration)
+        synced, lr_plain, reached = self._fetch_lrclib(title if album else clean_title, artist, duration, album)
         if synced:
             return synced, "LRCLIB"
         if lr_plain:
@@ -166,9 +249,9 @@ class LyricsService:
 
         if plain:
             return plain
-        self.last_fetch_offline = unreachable == 1 + len(providers)
-        self.last_fetch_partial = unreachable > 0
-        return None, ""
+        if unreachable == 1 + len(providers):
+            return None, "Offline"
+        return None, "Partial" if unreachable else ""
 
     def create_empty_or_placeholder_doc(self, title: str, artist: str) -> LyricsDocument:
         """Returns a stylish placeholder when no synchronized lyrics are found."""
@@ -190,8 +273,18 @@ class LyricsService:
             source="None"
         )
 
-    def get_cached_lyrics(self, title: str, artist: str) -> Optional[LyricsDocument]:
-        """Fast synchronous check for built-in or cached lyrics without network I/O."""
+    def _release_cache_path(self, norm_key: str, title: str, album: str) -> Path:
+        if not album:
+            return self._get_cache_path(norm_key)
+        # Include the unstripped track title to separate live/remix recordings.
+        return self._get_cache_path(f"release2 {self._simple(album)} {self._simple(title)} {norm_key}")
+
+    def get_cached_lyrics(self, title: str, artist: str, album: str = "") -> Optional[LyricsDocument]:
+        """Read tapped, cached, or built-in lyrics without network I/O."""
+        with self._cache_lock:
+            return self._get_cached_lyrics(title, artist, album)
+
+    def _get_cached_lyrics(self, title: str, artist: str, album: str = "") -> Optional[LyricsDocument]:
         norm_key = self._normalize_key(title, artist)
 
         # 0. Your own tap-synced timing always wins
@@ -199,18 +292,16 @@ class LyricsService:
         if tapped:
             return tapped
 
-        # 1. Built-in instant matches
-        for b_key, raw_lrc in BUILTIN_LYRICS.items():
-            if b_key in norm_key or norm_key in b_key:
-                doc = self.parser.parse(raw_lrc, title=title, artist=artist)
-                return self.icon_mapper.enrich_document(doc)
-
-        # 2. Local Disk Cache
         cache_path = self._get_cache_path(norm_key)
-        if cache_path.exists():
+        release_path = self._release_cache_path(norm_key, title, album)
+        for candidate in dict.fromkeys((cache_path, release_path)):
+            if not candidate.exists():
+                continue
             try:
-                with open(cache_path, "r", encoding="utf-8") as f:
+                with candidate.open("r", encoding="utf-8") as f:
                     cached_data = json.load(f)
+                if album and candidate == cache_path and not cached_data.get("override"):
+                    continue
                 raw_lrc = cached_data.get("raw_lrc")
                 if raw_lrc:
                     doc = self.parser.parse(raw_lrc, title=title, artist=artist)
@@ -219,12 +310,23 @@ class LyricsService:
                     return self.icon_mapper.enrich_document(doc)
             except Exception:
                 # a damaged cache file (half-written, edited by hand...): drop it and fetch again
-                logging.getLogger("wordpulse").warning("Ignoring damaged lyrics cache file %s", cache_path.name)
+                logging.getLogger("wordpulse").warning("Ignoring damaged lyrics cache file %s", candidate.name)
                 try:
-                    cache_path.unlink()
+                    candidate.unlink()
                 except OSError:
                     pass
+        raw_lrc = BUILTIN_LYRICS.get(norm_key)
+        if raw_lrc:
+            doc = self.parser.parse(raw_lrc, title=title, artist=artist)
+            doc.source = "Demo"
+            return self.icon_mapper.enrich_document(doc)
         return None
+
+    @staticmethod
+    def _write_cache(path: Path, data: dict) -> None:
+        temp = path.with_suffix(".tmp")
+        temp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        os.replace(temp, path)
 
     def _tapped_path(self, title: str, artist: str) -> Path:
         return self._get_cache_path(self._normalize_key(title, artist)).with_suffix(".tapped.json")
@@ -235,24 +337,25 @@ class LyricsService:
             return None
         try:
             raw_lrc = json.loads(path.read_text(encoding="utf-8")).get("raw_lrc")
+            if not isinstance(raw_lrc, str) or not raw_lrc:
+                return None
+            doc = self.parser.parse(raw_lrc, title=title, artist=artist)
         except Exception:
             return None
-        if not raw_lrc:
-            return None
-        doc = self.parser.parse(raw_lrc, title=title, artist=artist)
         doc.source = "Tapped"
         return self.icon_mapper.enrich_document(doc)
 
     def save_tapped_lrc(self, title: str, artist: str, raw_lrc: str) -> LyricsDocument:
         """Stores word timings you tapped; kept separate so a re-fetch never overwrites them."""
         path = self._tapped_path(title, artist)
-        path.write_text(json.dumps({"title": title, "artist": artist, "raw_lrc": raw_lrc}, indent=2), encoding="utf-8")
-        return self.get_cached_tapped(title, artist)
+        with self._cache_lock:
+            self._write_cache(path, {"title": title, "artist": artist, "raw_lrc": raw_lrc})
+            return self.get_cached_tapped(title, artist)
 
     def delete_tapped(self, title: str, artist: str) -> None:
         path = self._tapped_path(title, artist)
-        if path.exists():
-            path.unlink()
+        with self._cache_lock:
+            path.unlink(missing_ok=True)
 
     # ---- fixing wrong lyrics ----
     def _http_json(self, url: str, timeout: float = 6):
@@ -270,7 +373,11 @@ class LyricsService:
             return []
         out = []
         for r in results[:25] if isinstance(results, list) else []:
+            if not isinstance(r, dict):
+                continue
             synced = r.get("syncedLyrics") or ""
+            if not isinstance(synced, str):
+                continue
             out.append({
                 "id": r.get("id"),
                 "title": r.get("trackName") or "",
@@ -285,20 +392,22 @@ class LyricsService:
     def _store_override(self, title: str, artist: str, raw_lrc: str, source: str) -> LyricsDocument:
         """Replaces the cached lyrics for this song; old taps no longer match the words, so they go."""
         cache_path = self._get_cache_path(self._normalize_key(title, artist))
-        cache_path.write_text(json.dumps({"title": title, "artist": artist, "raw_lrc": raw_lrc, "source": source},
-                                         indent=2), encoding="utf-8")
-        self.delete_tapped(title, artist)
         doc = self.parser.parse(raw_lrc, title=title, artist=artist)
         doc.source = source
-        return self.icon_mapper.enrich_document(doc)
+        doc = self.icon_mapper.enrich_document(doc)
+        with self._cache_lock:
+            self._write_cache(cache_path, {"title": title, "artist": artist, "raw_lrc": raw_lrc,
+                                           "source": source, "override": True})
+            self.delete_tapped(title, artist)
+        return doc
 
     def use_alternative(self, title: str, artist: str, lrclib_id: int) -> Optional[LyricsDocument]:
         try:
             data = self._http_json(f"https://lrclib.net/api/get/{int(lrclib_id)}")
         except Exception:
             return None
-        raw = data.get("syncedLyrics") or data.get("plainLyrics")
-        return self._store_override(title, artist, raw, "LRCLIB") if raw else None
+        raw = (data.get("syncedLyrics") or data.get("plainLyrics")) if isinstance(data, dict) else None
+        return self._store_override(title, artist, raw, "LRCLIB") if isinstance(raw, str) and raw else None
 
     def import_lyrics(self, title: str, artist: str, text: str) -> Optional[LyricsDocument]:
         """Your own .lrc file or pasted lyrics (plain text can then be tap-synced)."""
@@ -307,71 +416,77 @@ class LyricsService:
             return None
         return self._store_override(title, artist, text[:200_000], "Imported")
 
-    def get_lyrics(self, title: str, artist: str, duration: float = 0.0) -> LyricsDocument:
+    def get_lyrics(self, title: str, artist: str, duration: float = 0.0, album: str = "") -> LyricsDocument:
         """Main entry point: checks builtin, checks cache, fetches network, parses, and enriches."""
-        cached = self.get_cached_lyrics(title, artist)
+        cached = self.get_cached_lyrics(title, artist, album)
         if cached:
             return cached
 
         norm_key = self._normalize_key(title, artist)
-        cache_path = self._get_cache_path(norm_key)
+        cache_path = self._release_cache_path(norm_key, title, album)
         none_path = cache_path.with_suffix(".none.json")
 
         # recently looked up and nothing exists: don't ask again on every play
-        if none_path.exists() and time.time() - none_path.stat().st_mtime < self.NOT_FOUND_DAYS * 86400:
-            return self.create_empty_or_placeholder_doc(title, artist)
+        try:
+            if time.time() - none_path.stat().st_mtime < self.NOT_FOUND_DAYS * 86400:
+                return self.create_empty_or_placeholder_doc(title, artist)
+        except OSError:
+            pass
 
         # 3. Online fetch, across every source
-        raw_lrc, source = self._fetch_online(title, artist, duration)
-        if raw_lrc:
-            try:
-                with open(cache_path, "w", encoding="utf-8") as f:
-                    json.dump({"title": title, "artist": artist, "raw_lrc": raw_lrc, "source": source}, f, indent=2)
-            except Exception:
-                pass
+        raw_lrc, source = (self._fetch_online(title, artist, duration, album) if album
+                           else self._fetch_online(title, artist, duration))
+        with self._cache_lock:
+            cached = self._get_cached_lyrics(title, artist, album)
+            if cached:
+                return cached
 
-            try:
-                doc = self.parser.parse(raw_lrc, title=title, artist=artist)
-                doc.source = source
-                return self.icon_mapper.enrich_document(doc)
-            except Exception:
-                logging.getLogger("wordpulse").exception("Couldn't read the lyrics found for %s", title)
+            if raw_lrc:
                 try:
-                    cache_path.unlink()
+                    doc = self.parser.parse(raw_lrc, title=title, artist=artist)
+                    doc.source = source
+                    doc = self.icon_mapper.enrich_document(doc)
+                except Exception:
+                    logging.getLogger("wordpulse").exception("Couldn't read the lyrics found for %s", title)
+                    return self.create_empty_or_placeholder_doc(title, artist)
+                try:
+                    self._write_cache(cache_path, {"title": title, "artist": artist, "raw_lrc": raw_lrc, "source": source})
                 except OSError:
                     pass
-                return self.create_empty_or_placeholder_doc(title, artist)
+                return doc
 
-        # 4. Offline: say so (the app retries later); nothing is remembered
-        if self.last_fetch_offline:
             doc = self.create_empty_or_placeholder_doc(title, artist)
-            doc.source = "Offline"
+            if source == "Offline":
+                doc.source = source
+            elif source != "Partial":
+                try:
+                    self._write_cache(none_path, {"title": title, "artist": artist})
+                except OSError:
+                    pass
             return doc
 
-        # 5. Not found anywhere we could reach: remember that for a few days.
-        #    If a source was down, don't remember, so the next play asks again.
-        if not self.last_fetch_partial:
-            try:
-                none_path.write_text(json.dumps({"title": title, "artist": artist}), encoding="utf-8")
-            except Exception:
-                pass
-        return self.create_empty_or_placeholder_doc(title, artist)
-
     def prune_cache(self, max_files: int = 4000) -> int:
-        """Keeps the cache from growing forever; your taps and imported lyrics are never removed."""
-        files = [f for f in self.cache_dir.glob("*.json") if not f.name.endswith(".tapped.json")]
-        if len(files) <= max_files:
-            return 0
-        files.sort(key=lambda f: f.stat().st_mtime)
-        removed = 0
-        for f in files[: len(files) - max_files]:
-            try:
-                if not f.name.endswith(".none.json") and \
-                        json.loads(f.read_text(encoding="utf-8")).get("source") == "Imported":
+        """Limit disposable cache entries while keeping taps and user-selected lyrics."""
+        with self._cache_lock:
+            files = [f for f in self.cache_dir.glob("*.json") if not f.name.endswith(".tapped.json")]
+            if len(files) <= max_files:
+                return 0
+            disposable = []
+            for path in files:
+                try:
+                    data = json.loads(path.read_text(encoding="utf-8"))
+                    if isinstance(data, dict) and (data.get("override") or data.get("source") == "Imported"):
+                        continue
+                    disposable.append((path.stat().st_mtime, path))
+                except (ValueError, OSError):
                     continue
-                f.unlink()
-                removed += 1
-            except Exception:
-                pass
-        return removed
+            disposable.sort()
+            removed = 0
+            for _, path in disposable[:max(0, len(disposable) - max_files)]:
+                try:
+                    path.unlink()
+                    removed += 1
+                except OSError:
+                    pass
+            return removed
 

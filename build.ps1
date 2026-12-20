@@ -13,10 +13,6 @@ python -m pip install --user -q -r requirements-dev.txt
 
 $version = (python -c "from src.version import APP_VERSION; print(APP_VERSION)").Trim()
 
-# App icon, drawn from the same artwork as the tray icon
-New-Item -ItemType Directory -Force assets | Out-Null
-python -c "from src.core.tray import create_tray_image as c; c(256, 256).save('assets/wordpulse.ico', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])"
-
 python -m PyInstaller --noconfirm --clean wordpulse.spec
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
 

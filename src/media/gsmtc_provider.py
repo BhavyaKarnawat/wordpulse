@@ -1,6 +1,7 @@
 """Windows Global System Media Transport Controls (GSMTC) provider."""
 import asyncio
 import base64
+import math
 import time
 from datetime import datetime, timezone
 from typing import Callable, Optional
@@ -23,9 +24,11 @@ class GSMTCMediaProvider(BaseMediaProvider):
 
     def __init__(self):
         self._manager = None
-        self._last_track_id = ""
+        self._last_track_id = None
+        self._last_sample = None
         self._last_position = 0.0
-        self._last_update_time = time.time()
+        self._last_update_time = time.monotonic()
+        self._last_rate = 1.0
         self._last_status = PlaybackStatus.STOPPED
         self._cached_thumbnail_b64 = ""
         self._on_track_change: Optional[Callable[[TrackInfo], None]] = None
@@ -80,6 +83,20 @@ class GSMTCMediaProvider(BaseMediaProvider):
         except Exception:
             return False
 
+    async def seek(self, position: float) -> bool:
+        session = getattr(self, "_session", None)
+        if not session or not math.isfinite(position) or position < 0:
+            return False
+        try:
+            controls = session.get_playback_info().controls
+            if not controls.is_playback_position_enabled:
+                return False
+            return bool(await asyncio.wait_for(
+                session.try_change_playback_position_async(round(position * 10_000_000)), timeout=2.0
+            ))
+        except Exception:
+            return False
+
     async def list_players(self) -> list:
         """App ids that currently have a media session (for the settings window)."""
         manager = await self._ensure_manager()
@@ -123,6 +140,45 @@ class GSMTCMediaProvider(BaseMediaProvider):
         except Exception:
             return ""
 
+    def _timeline_position(self, timeline, status: PlaybackStatus, rate: float,
+                           new_track: bool) -> tuple[float, float]:
+        now = time.monotonic()
+        predicted = self._last_position
+        if self._last_status == PlaybackStatus.PLAYING:
+            predicted += (now - self._last_update_time) * self._last_rate
+
+        position = 0.0 if new_track else predicted
+        duration = 0.0
+        if timeline is not None:
+            duration = timeline.end_time.total_seconds()
+            raw_position = timeline.position.total_seconds()
+            stamp = timeline.last_updated_time
+            sample = (stamp, raw_position)
+            if new_track or sample != self._last_sample:
+                reported = raw_position
+                fresh = False
+                if status == PlaybackStatus.PLAYING and isinstance(stamp, datetime):
+                    stamp = stamp if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)
+                    age = (datetime.now(timezone.utc) - stamp).total_seconds()
+                    if 0 <= age < 60:
+                        reported += age * rate
+                        fresh = age < 2
+                drift = reported - position
+                if new_track or status != PlaybackStatus.PLAYING or status != self._last_status or abs(drift) > 0.35:
+                    position = reported
+                elif fresh and abs(drift) >= 0.03:
+                    position += drift * 0.5
+            self._last_sample = sample
+        elif new_track:
+            self._last_sample = None
+
+        position = max(0.0, min(position, duration) if duration > 0 else position)
+        self._last_position = position
+        self._last_update_time = now
+        self._last_status = status
+        self._last_rate = rate
+        return round(position, 3), duration
+
     async def get_current_track(self) -> Optional[TrackInfo]:
         if not HAS_WINSDK:
             return None
@@ -137,6 +193,7 @@ class GSMTCMediaProvider(BaseMediaProvider):
 
             if not session:
                 self._last_status = PlaybackStatus.STOPPED
+                self._last_track_id = None
                 return None
 
             # Get media metadata
@@ -148,9 +205,15 @@ class GSMTCMediaProvider(BaseMediaProvider):
             artist = props.artist.strip() if props.artist else "Unknown Artist"
             album = props.album_title.strip() if props.album_title else ""
             app_id = session.source_app_user_model_id or "Media Player"
+            track_id = (app_id, artist, title, album)
+            new_track = track_id != self._last_track_id
+            if new_track:
+                self._cached_thumbnail_b64 = await self._read_thumbnail_base64(props.thumbnail)
 
             # Parse playback state
             playback_info = session.get_playback_info()
+            controls = getattr(playback_info, "controls", None)
+            can_seek = bool(controls and controls.is_playback_position_enabled)
             if playback_info:
                 gsm_status = playback_info.playback_status
                 if gsm_status == GSMTCStatus.PLAYING:
@@ -162,86 +225,29 @@ class GSMTCMediaProvider(BaseMediaProvider):
             else:
                 status = PlaybackStatus.STOPPED
 
-            # Timeline properties
-            timeline = session.get_timeline_properties()
-            reported_pos = 0.0
-            duration = 0.0
-            if timeline:
-                if timeline.position:
-                    reported_pos = timeline.position.total_seconds()
-                if timeline.end_time:
-                    duration = timeline.end_time.total_seconds()
-                # Players (Spotify especially) only refresh the position every few seconds;
-                # Windows stamps each report, so advance it by how old it is.
-                if status == PlaybackStatus.PLAYING:
-                    try:
-                        stamp = timeline.last_updated_time
-                        if stamp is not None:
-                            if stamp.tzinfo is None:
-                                stamp = stamp.replace(tzinfo=timezone.utc)
-                            age = (datetime.now(timezone.utc) - stamp).total_seconds()
-                            if 0 <= age < 60:
-                                reported_pos += age
-                    except Exception:
-                        pass
-
-            now = time.time()
-            track_id = f"{artist} - {title}"
-
-            # Check if track changed
-            if track_id != self._last_track_id:
-                self._last_track_id = track_id
-                self._last_position = reported_pos
-                self._last_update_time = now
-                self._last_status = status
-                # Fetch new thumbnail
-                self._cached_thumbnail_b64 = await self._read_thumbnail_base64(props.thumbnail)
-                
-                track = TrackInfo(
-                    title=title,
-                    artist=artist,
-                    album=album,
-                    duration=duration,
-                    position=reported_pos,
-                    status=status,
-                    app_name=app_id,
-                    thumbnail_base64=self._cached_thumbnail_b64
-                )
-                if self._on_track_change:
-                    self._on_track_change(track)
-                return track
-
-            # Re-anchor only when the corrected report disagrees with our clock (seek, buffering)
-            predicted = self._last_position + (now - self._last_update_time if self._last_status == PlaybackStatus.PLAYING else 0)
-            if abs(reported_pos - predicted) > 0.35:
-                self._last_position = reported_pos
-                self._last_update_time = now
-                self._last_status = status
-            elif status != self._last_status:
-                self._last_position = reported_pos
-                self._last_update_time = now
-                self._last_status = status
-
-            # Extrapolate smooth position if playing
-            if status == PlaybackStatus.PLAYING:
-                extrapolated = self._last_position + (now - self._last_update_time)
-                if duration > 0:
-                    extrapolated = min(extrapolated, duration)
-            else:
-                extrapolated = self._last_position
-
-            return TrackInfo(
+            rate = getattr(playback_info, "playback_rate", None)
+            rate = rate if rate is not None and math.isfinite(rate) and rate > 0 else 1.0
+            position, duration = self._timeline_position(session.get_timeline_properties(), status, rate, new_track)
+            self._last_track_id = track_id
+            track = TrackInfo(
                 title=title,
                 artist=artist,
                 album=album,
                 duration=duration,
-                position=round(extrapolated, 3),
+                position=position,
                 status=status,
                 app_name=app_id,
-                thumbnail_base64=self._cached_thumbnail_b64
+                thumbnail_base64=self._cached_thumbnail_b64,
+                can_seek=can_seek,
+                playback_rate=rate,
             )
+            if new_track and self._on_track_change:
+                self._on_track_change(track)
+            return track
         except Exception:
             # Reset manager on COM / RPC disconnection so next poll reconnects cleanly
             self._manager = None
+            self._session = None
+            self._last_track_id = None
             return None
 

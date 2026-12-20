@@ -24,8 +24,13 @@ Each word lights up the moment it's sung. Works with Spotify, Apple Music, YouTu
 ## What it does
 
 - **Lyrics on your desktop.** WordPulse lives behind your desktop icons, like a live wallpaper. When music plays, the words appear; when it stops, your desktop looks normal again. No windows to manage; it sits in the tray.
-- **Word by word, in time.** It uses real word timing where available and estimates the rest from each song's singing pace. If a song is off, tap along once to sync it perfectly, and it remembers.
-- **16 styles.** Ship, Fisheye, Fisheye Visual, Visual, Pop, Stamp, Line, Orbit, Inkblot, Squeeze, Remold, Constellation, Branches, Web, Code and Code Visual.
+- **Word by word, in time.** WordPulse uses source word timing where available and estimates the rest. WordPulse prefers published timing for the album and recording playing in Spotify or another Windows player. Experimental audio alignment is off by default. Manual offsets and tapped timings are available under This song → Timing.
+- **27 styles.** Ship, Fisheye, Fisheye Visual, Visual, Pop, Stamp, Line, Orbit, Inkblot, Squeeze, Remold, Constellation, Branches, Web, Code, Code Visual, Prism, Marquee, Cue, Journal, Dispatch, Focus Card, Barrel, Lyric Alerts, Departure Board, Thermal Receipt and Waveform Card. See the [reel and style catalog](docs/style-catalog.md).
+- **Favorite styles.** Star styles in the Control Centre to put them at the top of the playback style picker and in the Windows tray.
+- **Style previews.** Pause or restart a sample in the Style Gallery before applying it. When Shuffle or Auto Mood is active, the gallery shows the style playing across your WordPulse displays.
+- **Fullscreen split view.** Keep album art and playback controls visible beside the lyrics, or above them on a tall screen.
+- **Click-through floating lyrics.** Keep lyrics above other apps while clicking through to them. Toggle it in the Control Centre or Windows tray.
+- **Wallpaper and video backgrounds.** Follow each display’s Windows wallpaper and slideshow, choose a local image or muted video, or rotate through a folder of both. Reduced motion and battery saver pause wallpaper videos.
 - **Mood that follows the music.** It listens to the beat (on your PC only) and reads the song's speed and genre, then picks a look: Neon for rap and EDM, Bright for pop, Heavy for rock, Smooth for R&B, Soft for ballads. Words pulse on the beat.
 - **Never the same twice.** Variety gives every song its own style, colour shift, tilt and motion, and Lively gives the chorus a look of its own.
 - **Fullscreen views.** Lyrics, a now-playing card, or the album cover filling the screen with the lyrics on top. Real play, pause and skip controls for your music app.
@@ -46,7 +51,7 @@ Each word lights up the moment it's sung. Works with Spotify, Apple Music, YouTu
 
 ## Install
 
-1. Download **`WordPulse-Setup-1.0.2.exe`** from [Releases](https://github.com/BhavyaKarnawat/wordpulse/releases/latest). There's also a portable `WordPulse.exe` if you'd rather not install.
+1. Download **`WordPulse-Setup-1.1.0.exe`** from [Releases](https://github.com/BhavyaKarnawat/wordpulse/releases/latest). There's also a portable `WordPulse.exe` if you'd rather not install.
 2. Run it. It installs just for you (no admin rights needed) and can start with Windows.
 3. Play a song. That's it.
 

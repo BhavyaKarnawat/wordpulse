@@ -15,7 +15,8 @@ def test_ui_assets_integrity():
 
     html = (ui_dir / "index.html").read_text(encoding="utf-8")
     assert 'id="stack"' in html
-    assert 'id="gooFilter"' in html and 'lensFilter' not in html   # fisheye is real text now, no pixel filter
+    assert 'id="lyricViewport"' in html
+    assert 'gooFilter' not in html and 'lensFilter' not in html
     assert 'id="styleSelect"' in html            # styles are offered in a dropdown filled by app.js
     assert 'id="player"' in html and 'id="fsArt"' in html
 
@@ -85,3 +86,30 @@ def test_e2e_full_lifecycle():
 
     asyncio.run(_test())
 
+
+def test_desktop_wallpaper_window_passes_pointer_hits_through_and_restores_style(monkeypatch):
+    from unittest.mock import Mock
+    from src.core import desktop
+
+    api = Mock()
+    api.GetWindowLongPtrW.side_effect = lambda hwnd, key: (
+        desktop.WS_POPUP if key == desktop.GWL_STYLE else desktop.WS_EX_APPWINDOW
+    )
+    api.GetParent.return_value = 9
+    api.FindWindowW.return_value = 9
+    api.GetSystemMetrics.return_value = 0
+    api.SetThreadDpiAwarenessContext.return_value = 0
+    monkeypatch.setattr(desktop, "IS_WINDOWS", True)
+    monkeypatch.setattr(desktop, "user32", api, raising=False)
+    monkeypatch.setattr(desktop, "_find_wallpaper_host", lambda: (9, None, None))
+    monkeypatch.setattr(desktop, "refresh_wallpaper", Mock())
+
+    pinner = desktop.DesktopPinner()
+    assert pinner.attach(42, (0, 0, 1920, 1080))
+    exstyle = api.SetWindowLongPtrW.call_args.args[-1]
+    assert exstyle & desktop.WS_EX_LAYERED
+    assert exstyle & desktop.WS_EX_TRANSPARENT
+    api.SetLayeredWindowAttributes.assert_called_once_with(42, 0, 255, desktop.LWA_ALPHA)
+
+    pinner.detach()
+    api.SetWindowLongPtrW.assert_called_with(42, desktop.GWL_EXSTYLE, desktop.WS_EX_APPWINDOW)

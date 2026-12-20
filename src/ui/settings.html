@@ -3,41 +3,42 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>WordPulse Settings</title>
+<title>WordPulse Control Centre</title>
 <style>
   :root {
     color-scheme: dark;
-    --hl: #ff2d6f;
-    --bg: #0e0e11;
-    --side: #131317;
-    --card: #18181d;
+    --hl: #91d8ff;
+    --bg: #111925;
+    --side: #0c131e;
+    --card: #182333;
     --line: rgba(255,255,255,.07);
     --text: #f2f2f4;
-    --dim: rgba(242,242,244,.55);
-    --faint: rgba(242,242,244,.32);
+    --dim: #aab9cb;
+    --faint: #869ab2;
     --ui: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
     --display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
+  [hidden] { display: none !important; }
   html, body { height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 var(--ui); }
   body { display: grid; grid-template-columns: 190px 1fr; }
   button, input, select, textarea { font: inherit; color: inherit; }
 
   nav { background: var(--side); border-right: 1px solid var(--line); padding: 18px 10px; display: flex; flex-direction: column; gap: 2px; }
   .brand { font: 800 18px var(--display); letter-spacing: -.02em; padding: 0 10px 16px; display: flex; align-items: center; gap: 8px; }
-  .brand i { width: 22px; height: 14px; background: var(--hl); clip-path: polygon(0 9%, 100% 0, 99% 100%, 1% 93%); display: inline-block; }
+  .brand img { width: 28px; height: 28px; border-radius: 7px; flex: none; }
   nav button { text-align: left; border: 0; background: none; padding: 9px 12px; border-radius: 8px; color: var(--dim); cursor: pointer; }
   nav button:hover { background: rgba(255,255,255,.05); color: var(--text); }
-  nav button.on { background: rgba(255,255,255,.08); color: var(--text); font-weight: 600; }
+  nav button.on { background: #1a2b40; color: #b9e5ff; font-weight: 600; }
   nav .spacer { flex: 1; }
   .ver { color: var(--faint); font-size: 12px; padding: 0 12px; }
 
   main { overflow: auto; padding: 26px 30px 90px; }
   section { display: none; max-width: 640px; }
   section.on { display: block; }
-  h1 { font: 700 22px var(--display); letter-spacing: -.01em; margin-bottom: 4px; }
+  h1 { font: 730 32px/1.1 var(--display); letter-spacing: -.035em; margin-bottom: 8px; }
   .lead { color: var(--dim); margin-bottom: 22px; }
-  h2 { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); margin: 26px 0 10px; }
+  h2 { font-size: 15px; font-weight: 650; color: var(--text); margin: 26px 0 10px; }
 
   .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
   .row:last-child { border-bottom: 0; }
@@ -55,8 +56,8 @@
   .sw input:checked + i::after { transform: translateX(18px); }
   .sw input:focus-visible + i { outline: 2px solid #fff; outline-offset: 2px; }
 
-  select, input[type=text], textarea { background: #222228; border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; min-width: 190px; }
-  select:focus, input[type=text]:focus, textarea:focus { outline: 2px solid var(--hl); outline-offset: -1px; }
+  select, input:is([type=text], [type=search]), textarea { background: #222228; border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; min-width: 190px; }
+  select:focus, input:is([type=text], [type=search]):focus, textarea:focus { outline: 2px solid var(--hl); outline-offset: -1px; }
   /* the open list is drawn by Windows: give it the dark colours explicitly */
   option, optgroup { background-color: #1c1c22; color: #f2f2f5; }
   option:checked { background-color: #34343d; }
@@ -65,17 +66,25 @@
   .val { color: var(--dim); font-variant-numeric: tabular-nums; min-width: 52px; text-align: right; display: inline-block; }
   .btn { border: 0; border-radius: 9px; padding: 8px 14px; background: rgba(255,255,255,.09); cursor: pointer; font-weight: 600; white-space: nowrap; }
   .btn:hover { background: rgba(255,255,255,.15); }
-  .btn.primary { background: var(--hl); color: #fff; }
+  .btn.primary { background: var(--hl); color: #071220; }
   .btn:disabled { opacity: .4; cursor: default; }
 
   /* style cards */
   .styles { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; }
-  .style { border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 12px; cursor: pointer; text-align: left; display: flex; flex-direction: column; gap: 8px; }
+  #styleSearch { width: min(100%, 18rem); min-width: 0; margin-bottom: 8px; }
+  .preview:has(.preview-stage:not([hidden])) ~ #styleSearch,
+  .preview:has(.preview-stage:not([hidden])) ~ .styles [data-style] {
+    scroll-margin-block-start: calc(clamp(120px, 29vh, 205px) + 67px);
+  }
+  .style { position: relative; border: 1px solid var(--line); background: var(--card); border-radius: 10px; overflow: hidden; }
   .style:hover { border-color: rgba(255,255,255,.2); }
   .style.on { border-color: var(--hl); box-shadow: 0 0 0 1px var(--hl) inset; }
-  .style .demo { height: 34px; display: grid; place-items: center; font: 800 17px var(--display); letter-spacing: -.03em; }
-  .style .demo em { font-style: normal; background: var(--hl); color: #fff; padding: 0 .15em; clip-path: polygon(0 9%, 100% 0, 99% 100%, 1% 93%); }
-  .style label { display: flex; align-items: center; gap: 6px; color: var(--dim); font-size: 12px; }
+  .style button { display: block; width: 100%; text-align: left; border: 0; background: none; cursor: pointer; }
+  .style button:focus-visible { outline-offset: -3px; }
+  .style .name { display: block; padding: 7px 33px 7px 10px; font-weight: 600; }
+  .style .favorite { position: absolute; top: 45px; right: 2px; width: 28px; height: 29px; text-align: center; color: var(--dim); font-size: 19px; line-height: 1; }
+  .style .favorite:hover, .style .favorite[aria-pressed="true"] { color: var(--hl); }
+  .style label { display: flex; align-items: center; gap: 6px; color: var(--dim); font-size: 12px; padding: 0 10px 8px; }
   .style input[type=checkbox] { accent-color: var(--hl); }
   .pool-off .style label { display: none; }
 
@@ -89,11 +98,17 @@
 
   .seg { display: inline-flex; background: #222228; border-radius: 9px; padding: 3px; gap: 2px; }
   .seg button { border: 0; background: none; padding: 6px 12px; border-radius: 7px; cursor: pointer; color: var(--dim); }
-  .seg button.on { background: var(--hl); color: #fff; }
+  .seg button.on { background: var(--hl); color: #071220; }
 
   .song { display: flex; align-items: center; gap: 14px; }
   .song .t { font: 700 17px var(--display); }
   .song .a { color: var(--dim); }
+  .song-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 8px 16px; border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
+  .song-details dt { color: var(--dim); font-size: 12px; }
+  .song-details dd { font-weight: 600; overflow-wrap: anywhere; }
+  .timing-buttons { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+  .timing-sample { min-height: 2.5em; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--dim); overflow-wrap: anywhere; }
+  .timing-sample .active { color: var(--hl); font-weight: 750; }
   .badge { font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; padding: 4px 8px; border-radius: 999px; background: rgba(255,255,255,.08); color: var(--dim); }
   .badge.good { background: color-mix(in oklab, var(--hl) 22%, transparent); color: var(--hl); }
   .results { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow: auto; }
@@ -109,6 +124,24 @@
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .chip { border: 1px solid var(--line); background: #222228; border-radius: 999px; padding: 5px 11px; cursor: pointer; color: var(--dim); font-size: 12.5px; }
   .chip.on { background: color-mix(in oklab, var(--hl) 25%, transparent); border-color: var(--hl); color: var(--text); }
+  .chip:disabled { opacity: .55; cursor: default; }
+  [data-mood-color="NEON"] { --mood-accent: #d9a7ff; }
+  [data-mood-color="BRIGHT"] { --mood-accent: #ffdb87; }
+  [data-mood-color="HEAVY"] { --mood-accent: #ff9a98; }
+  [data-mood-color="SMOOTH"] { --mood-accent: #88d9e7; }
+  [data-mood-color="SOFT"] { --mood-accent: #a9d7b5; }
+  .mood-status { border-left: 3px solid var(--mood-accent, var(--line)); padding: 14px 16px; }
+  .mood-status .t { color: var(--mood-accent, var(--text)); font-size: 23px; overflow-wrap: anywhere; }
+  .mood-status .a { margin-top: 2px; }
+  .mood-track { margin-bottom: 8px; color: var(--dim); font-size: 12px; overflow-wrap: anywhere; }
+  .mood-chip { --choice: var(--mood-accent, var(--hl)); }
+  .mood-chip::before {
+    content: ""; display: inline-block; margin-right: 6px;
+    width: 6px; height: 6px; border-radius: 50%; background: var(--choice); vertical-align: .12em;
+  }
+  .mood-chip.on { border-color: var(--choice); background: color-mix(in srgb, var(--choice) 15%, var(--card)); }
+  .mood-editor { padding-top: 8px; padding-bottom: 14px; }
+  .mood-editor .chips { margin-bottom: 8px; }
   .beatbar { height: 4px; border-radius: 2px; background: rgba(255,255,255,.07); margin-top: 12px; overflow: hidden; }
   .beatbar i { display: block; height: 100%; width: 100%; background: var(--hl); transform-origin: left; transform: scaleX(0); }
 
@@ -123,12 +156,67 @@
   nav button:focus-visible { outline-offset: -2px; }
   .skip { position: absolute; left: -999px; }
   .skip:focus { left: 200px; top: 8px; z-index: 9; background: var(--hl); color: #fff; padding: 6px 10px; border-radius: 8px; }
+  .preview { --preview-size: clamp(24px, 5vw, 48px); display: grid; place-items: center; gap: 5px; min-height: 155px; padding: 22px; border-radius: 14px; border: 1px solid #31475f; background: #0a1321; text-align: center; }
+  .preview figcaption { color: var(--dim); }
+  .preview:has(.preview-stage:not([hidden])) { position: sticky; top: 0; z-index: 2; padding: 0 0 14px; overflow: hidden; }
+  .preview.mood-preview { position: static; }
+  .preview-stage { width: min(100%, 640px); height: clamp(120px, 29vh, 205px); border: 0; pointer-events: none; }
+  .preview-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; padding-inline: 8px; }
+  .lyric-sample { display: flex; align-items: center; justify-content: center; gap: .24em; min-height: 44px; background: #101a29; color: #acbfd4; font: 750 var(--preview-size, 16px)/1.2 var(--display); letter-spacing: -.035em; white-space: nowrap; }
+  .preview .lyric-sample { background: none; }
+  .lyric-sample strong { color: var(--hl); }
+  .sample-ship strong, .sample-stamp strong { background: var(--hl); color: #071220; padding: 0 .18em; }
+  .sample-stamp strong { transform: rotate(-8deg); }
+  .sample-pop strong, .sample-squeeze strong { transform: scale(1.24); margin-inline: .12em; }
+  .sample-squeeze strong { transform: scaleX(.76) scaleY(1.35); margin-inline: 0; }
+  .sample-fisheye span, .sample-fisheye_visual span { transform: scale(.7); }
+  .sample-fisheye strong, .sample-fisheye_visual strong { transform: scale(1.16); }
+  .sample-line strong, .sample-web strong { border-bottom: .08em solid currentColor; }
+  .sample-visual strong, .sample-constellation strong { text-shadow: 0 0 .45em currentColor; }
+  .sample-inkblot strong, .sample-remold strong { border-radius: .8em .4em; background: #294660; padding: 0 .22em; }
+  .sample-orbit span:first-child, .sample-branches span:first-child { transform: translateY(.28em) rotate(-10deg); }
+  .sample-orbit span:last-child, .sample-branches span:last-child { transform: translateY(-.28em) rotate(10deg); }
+  .sample-code, .sample-code_visual { font-family: "Cascadia Code", Consolas, monospace; }
+  .sample-code strong::before, .sample-code_visual strong::before { content: ">"; margin-right: .12em; }
+  .sample-prism strong { background: linear-gradient(90deg, var(--hl) 60%, #fff 0); background-clip: text; color: transparent; }
+  .sample-marquee { gap: .48em; }
+  .sample-marquee span { opacity: .65; }
+  .sample-marquee strong { border-inline: 1px solid #59708d; padding-inline: .24em; }
+  .sample-cue { flex-wrap: wrap; align-content: center; }
+  .sample-cue::after { content: "stay with me"; flex-basis: 100%; text-align: center; font: italic 600 .66em var(--display); }
+  .sample-journal { gap: .18em; }
+  .sample-departure strong { color: #ffd78c; background: #212822; padding: 0 .3em; }
+  .sample-receipt { background: #e7dcc2; color: #312b24; }
+  .sample-receipt strong { color: #502d21; }
+  .sample-waveform { box-shadow: inset 0 -3px #6acdc7; }
+  .sample-barrel { background-image: repeating-linear-gradient(90deg, transparent 0 12px, #a4c4dc38 13px 14px), repeating-linear-gradient(0deg, transparent 0 7px, #a4c4dc38 8px 9px); }
+  .sample-barrel strong { transform: rotate(-8deg); }
+  .sample-lyric_alerts { flex-direction: column; gap: .1em; }
+  .sample-lyric_alerts strong, .sample-lyric_alerts > span:last-child { padding: 0 .45em; border-radius: .3em; background: #263b53; }
+  .sample-lyric_alerts strong { box-shadow: 0 1px #91d8ff; }
+  .sample-lyric_alerts > span:first-child { display: none; }
+  .sample-dispatch { flex-direction: column; align-items: stretch; gap: .12em; padding: .12em .7em; }
+  .sample-dispatch > span:first-child { align-self: start; background: #252936; border-radius: .56em .56em .56em .15em; }
+  .sample-dispatch strong { align-self: end; background: #26434e; border-radius: .56em .56em .15em .56em; }
+  .sample-dispatch > :is(span:first-child, strong) { padding: .05em .48em; font-size: .7em; }
+  .sample-dispatch > span:last-child { display: none; }
+  .sample-focus_card strong { padding: .18em .35em; border-radius: .28em; border-bottom: 2px solid currentColor; background: #7a93bd30; }
+  .sample-journal::before { content: "0:14"; padding-right: .23em; color: var(--dim); font: 500 .51em Consolas, monospace; }
+  @media (max-width: 740px) {
+    body { grid-template-columns: 138px minmax(0, 1fr); }
+    main { padding-inline: 18px; }
+    footer { left: 138px; }
+    .row { flex-wrap: wrap; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; }
+  }
 </style>
 </head>
 <body>
-<a class="skip" href="#display">Skip to settings</a>
+<a class="skip" href="#controlCentre">Skip to settings</a>
 <nav role="tablist" aria-orientation="vertical" aria-label="Settings sections">
-  <div class="brand"><i></i>WordPulse</div>
+  <div class="brand"><img src="../../docs/media/wordpulse-logo.png" alt="">WordPulse</div>
   <button data-tab="display" class="on">Display</button>
   <button data-tab="look">Look</button>
   <button data-tab="motion">Motion</button>
@@ -140,14 +228,30 @@
   <div class="ver" id="ver"></div>
 </nav>
 
-<main>
+<main id="controlCentre" tabindex="-1">
   <!-- DISPLAY -->
   <section id="display" class="on">
-    <h1>Display</h1>
-    <p class="lead">How and where the lyrics appear.</p>
+    <h1>Control Centre</h1>
+    <p class="lead">Choose how your lyrics look and where they appear.</p>
+    <figure class="preview">
+      <div id="stylePreview" class="lyric-sample"><span>feel</span><strong>the</strong><span>rhythm</span></div>
+      <iframe id="previewStage" class="preview-stage" title="Animated lyric sample" sandbox="allow-scripts allow-same-origin" tabindex="-1" hidden></iframe>
+      <figcaption id="stylePreviewName"></figcaption>
+      <div class="preview-actions">
+        <button id="tryStyles" class="btn" type="button" aria-pressed="false">Try styles</button>
+        <button id="playPreview" class="btn" type="button" hidden>Pause sample</button>
+        <button id="restartPreview" class="btn" type="button" hidden>Restart sample</button>
+        <button id="applyPreview" class="btn primary" type="button" hidden>Apply style</button>
+      </div>
+    </figure>
+    <p id="previewHint" class="note" hidden>Choose a style below to preview it. Apply it when you’re ready.</p>
+    <p id="styleAutomation" class="note" hidden></p>
 
     <h2>Style</h2>
+    <p class="note" style="margin:0 0 8px">Star styles to find them quickly in the playback menu and Windows tray.</p>
+    <input type="search" id="styleSearch" placeholder="Find a style" aria-label="Find a lyric style" aria-controls="styles">
     <div class="styles" id="styles"></div>
+    <p id="styleSearchEmpty" class="note" role="status" hidden>No styles match.</p>
     <div class="card" style="margin-top:10px">
       <div class="row">
         <div class="lbl"><b>Shuffle styles</b><span>Pick a random style from the ticked ones.</span></div>
@@ -198,6 +302,10 @@
         <div class="lbl"><b>Keep floating window on top</b></div>
         <label class="sw"><input type="checkbox" data-setting="always_on_top"><i></i></label>
       </div>
+      <div class="row">
+        <div class="lbl"><b>Click-through floating lyrics</b><span>Keeps lyrics on top while clicks reach the app underneath. Turn it off from the tray or reopen the Control Centre with Ctrl+Alt+O.</span></div>
+        <label class="sw"><input type="checkbox" data-setting="overlay_click_through" aria-label="Click-through floating lyrics"><i></i></label>
+      </div>
     </div>
   </section>
 
@@ -224,6 +332,7 @@
     <h2>Type</h2>
     <div class="card">
       <div class="row"><div class="lbl"><b>Font</b></div><select data-setting="font_family" id="fonts"></select></div>
+      <div class="row"><div class="lbl"><b>Font border</b><span>Outline lyrics over artwork and wallpaper.</span></div><label class="sw"><input type="checkbox" data-setting="font_border" aria-label="Font border"><i></i></label></div>
       <div class="row"><div class="lbl"><b>All caps</b></div><label class="sw"><input type="checkbox" data-setting="uppercase"><i></i></label></div>
       <div class="row">
         <div class="lbl"><b>Highlight shape</b></div>
@@ -233,14 +342,29 @@
     <h2>Desktop background</h2>
     <div class="card">
       <div class="row">
-        <div class="lbl"><b>Dim the wallpaper</b><span>While lyrics are showing.</span></div>
+        <div class="lbl"><b>Wallpaper source</b><span id="wallpaperSource">Windows wallpaper and slideshow</span><span>Choose an image or a silent looping video for WordPulse.</span></div>
+        <div class="timing-buttons">
+          <button type="button" class="btn" id="chooseWallpaper">Choose file</button>
+          <button type="button" class="btn" id="chooseWallpaperFolder">Choose folder</button>
+          <button type="button" class="btn" id="resetWallpaper">Use Windows</button>
+        </div>
+      </div>
+      <div class="row" id="wallpaperInterval" hidden>
+        <label class="lbl" for="wallpaperIntervalValue"><b>Change wallpaper every</b></label>
+        <select id="wallpaperIntervalValue" data-setting="wallpaper_interval_s" data-number>
+          <option value="60">1 minute</option><option value="300">5 minutes</option>
+          <option value="900">15 minutes</option><option value="1800">30 minutes</option><option value="3600">1 hour</option>
+        </select>
+      </div>
+      <div class="row">
+        <div class="lbl"><b>Dim the wallpaper</b><span>Applies in fullscreen and while lyrics appear on the desktop.</span></div>
         <div><input type="range" min="0" max="0.8" step="0.05" data-setting="wall_dim" data-number> <span class="val" data-show="wall_dim" data-fmt="pct"></span></div>
       </div>
       <div class="row"><div class="lbl"><b>Blur the wallpaper</b></div><label class="sw"><input type="checkbox" data-setting="wall_blur"><i></i></label></div>
       <div class="row"><div class="lbl"><b>Album art background</b><span>Blurred cover art behind the words while a song plays.</span></div><label class="sw"><input type="checkbox" data-setting="album_background"><i></i></label></div>
       <div class="row">
-        <div class="lbl"><b>Fullscreen view</b><span>Lyrics, a now-playing card, or the album cover filling the screen with the lyrics on top. Press L to switch.</span></div>
-        <div class="seg" data-setting="fullscreen_layout"><button data-v="lyrics">Lyrics</button><button data-v="player">Player</button><button data-v="art">Album art</button></div>
+        <div class="lbl"><b>Fullscreen view</b><span>Split view keeps the player beside the lyrics or above them on a tall screen. Press L to switch views.</span></div>
+        <div class="seg" data-setting="fullscreen_layout"><button data-v="lyrics">Lyrics</button><button data-v="player">Player</button><button data-v="split">Split view</button><button data-v="art">Album art</button></div>
       </div>
       <div class="row">
         <div class="lbl"><b>Sharp album covers</b><span>Looks up a large version of the cover (song title and artist are sent to Apple's iTunes search).</span></div>
@@ -284,14 +408,14 @@
   <!-- MOOD -->
   <section id="mood">
     <h1>Mood</h1>
-    <p class="lead">WordPulse listens to the beat and reads the song's speed and genre, then picks a look to match.</p>
-    <div class="card" style="padding:14px 16px">
+    <div class="card mood-status" id="moodStatus">
+      <p class="mood-track" id="moodTrack" hidden></p>
       <div class="song">
         <div style="flex:1;min-width:0">
           <div class="t" id="moodNow">—</div>
           <div class="a" id="moodWhy">Play something to see its mood.</div>
         </div>
-        <span class="badge" id="moodBpm">— BPM</span>
+        <span class="badge" id="moodBpm" hidden></span>
       </div>
       <div class="beatbar" aria-hidden="true"><i id="beatDot"></i></div>
       <p class="note" id="audioNote"></p>
@@ -309,13 +433,33 @@
       </div>
       <div class="row">
         <div class="lbl"><b>This song</b><span>Wrong guess? Pick its mood; it's remembered.</span></div>
-        <select id="songMood"></select>
+        <div id="songMood" class="chips" role="group" aria-label="Mood for this song"></div>
       </div>
     </div>
 
     <h2>Styles for each mood</h2>
-    <div class="card" id="moodStyles"></div>
-    <p class="note">Tick the styles each mood may use; with Variety on, every song picks one of them (Variety off uses the first). Mood styles take over from your chosen style while Full is on, unless Shuffle is on. Audio is analysed on this PC only and never saved or sent anywhere.</p>
+    <div class="card mood-editor">
+      <div id="moodPoolPicker" class="chips" role="group" aria-label="Mood to edit"></div>
+      <p id="moodPoolHint" class="note"></p>
+      <button id="tryMood" type="button" class="btn" aria-expanded="false" aria-controls="moodPreview">Preview mood</button>
+      <figure id="moodPreview" class="preview mood-preview" hidden>
+        <iframe class="preview-stage" id="moodStage" title="Animated mood sample" sandbox="allow-scripts allow-same-origin" tabindex="-1"></iframe>
+        <figcaption id="moodPreviewCaption"></figcaption>
+        <div class="preview-actions">
+          <select id="moodSampleStyle" aria-label="Style to preview for this mood"></select>
+          <button type="button" class="btn" id="playMood">Pause sample</button>
+          <button type="button" class="btn" id="defaultMoodSample">Make default</button>
+          <button type="button" class="btn primary" id="applyMood">Use for this song</button>
+        </div>
+      </figure>
+      <div id="moodStyles" class="chips" role="group" aria-label="Styles included in this mood"></div>
+      <div class="row">
+        <label class="lbl" for="moodFirst"><b>Default style</b><span>Used when Variety is off.</span></label>
+        <select id="moodFirst"></select>
+      </div>
+      <button id="moodRestore" type="button" class="btn">Restore defaults</button>
+    </div>
+    <p class="note" id="moodPoolMode"></p>
   </section>
 
   <!-- BEHAVIOUR -->
@@ -351,10 +495,11 @@
         <div class="lbl"><b>Follow</b><span>Which app to take lyrics from when several are playing.</span></div>
         <select data-setting="preferred_player" id="players"></select>
       </div>
+      <p class="note" id="playerStatus" style="margin-bottom:8px"></p>
       <div class="row"><div class="lbl"><b>Ignore browsers</b><span>Skip YouTube and other videos in Chrome, Edge, Firefox…</span></div><label class="sw"><input type="checkbox" data-setting="ignore_browsers"><i></i></label></div>
       <div class="row">
-        <div class="lbl"><b>Timing for all songs</b><span>Positive shows words later.</span></div>
-        <div><input type="range" min="-1500" max="1500" step="50" data-setting="timing_offset_ms" data-number> <span class="val" data-show="timing_offset_ms" data-fmt="ms"></span></div>
+        <div class="lbl"><b>Timing for all songs</b><span>Adjust here if every song is early or late, including on Bluetooth.</span></div>
+        <div><input type="range" min="-5000" max="5000" step="25" aria-label="Timing for all songs" data-setting="timing_offset_ms" data-number> <span class="val" data-show="timing_offset_ms" data-fmt="ms"></span></div>
       </div>
     </div>
   </section>
@@ -368,16 +513,31 @@
         <div style="flex:1;min-width:0"><div class="t" id="songTitle">Nothing playing</div><div class="a" id="songArtist"></div></div>
         <span class="badge" id="songBadge">—</span>
       </div>
+      <dl class="song-details" id="songDetails" hidden>
+        <div><dt>Player</dt><dd id="songPlayer"></dd></div>
+        <div><dt>Lyric source</dt><dd id="songSource"></dd></div>
+        <div><dt>Combined timing</dt><dd id="songTotalOffset"></dd></div>
+      </dl>
+      <p class="note" id="songHelp" hidden></p>
     </div>
     <h2>Timing</h2>
     <div class="card">
       <div class="row">
+        <div class="lbl"><b>Experimental audio alignment</b><span id="autoSyncStatus">Checks lyric timestamps against audio playing on this PC.</span></div>
+        <label class="sw"><input type="checkbox" aria-label="Experimental audio alignment" data-setting="experimental_audio_alignment"><i></i></label>
+      </div>
+      <div class="row">
         <div class="lbl"><b>Offset for this song</b><span>Remembered next time it plays. Shortcut: Ctrl+Alt+← / →</span></div>
-        <div style="display:flex;gap:6px;align-items:center">
-          <button class="btn" data-off="-100">−100</button><span class="val" id="songOff">0 ms</span><button class="btn" data-off="100">+100</button>
+        <div class="timing-buttons">
+          <select id="timingStep" aria-label="Timing adjustment step">
+            <option value="25">25 ms</option><option value="100" selected>100 ms</option><option value="250">250 ms</option><option value="1000">1 second</option>
+          </select>
+          <button class="btn" data-off="1">Earlier</button><button class="btn" data-off="-1">Later</button>
           <button class="btn" id="offReset">Reset</button>
         </div>
       </div>
+      <p class="note" id="songOff" aria-live="polite" style="margin-bottom:8px"></p>
+      <p id="timingSample" class="timing-sample" dir="auto" aria-label="Live lyric timing sample" hidden></p>
       <div class="row">
         <div class="lbl"><b>Tap to sync</b><span>Tap Space along with the song for exact word timing.</span></div>
         <button class="btn primary" id="openSync">Open sync window</button>
@@ -442,19 +602,199 @@
   const $$ = sel => [...document.querySelectorAll(sel)];
   const api = () => (window.pywebview && window.pywebview.api) || null;
   let S = {}, R = {}, M = {};
+  let savingFavorites = false;
+  let displayedSongId = '', searchRequest = 0;
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const fmt = (v, f) => f === 'pct' ? Math.round(v * 100) + '%' : f === 'x' ? (+v).toFixed(2) + '×' : f === '%' ? v + '%' : f === 'ms' ? (v > 0 ? '+' : '') + v + ' ms' : v;
+  const describeOffset = offset => offset ? `${Math.abs(offset)} ms ${offset > 0 ? 'earlier' : 'later'}` : 'No offset';
+  function playerName(id) {
+    const value = id.replace(/!.*/, '').replace(/\.exe$/i, '');
+    const names = [
+      [/spotify/i, 'Spotify'], [/applemusic/i, 'Apple Music'], [/msedge/i, 'Microsoft Edge'],
+      [/chrome/i, 'Google Chrome'], [/firefox/i, 'Firefox'], [/brave/i, 'Brave'],
+    ];
+    return names.find(([pattern]) => pattern.test(value))?.[1] || value;
+  }
 
   // tabs (click, or Up/Down/Home/End when a tab has focus)
   const tabs = $$('nav button[data-tab]');
+  let previewStyle = '';
+  let previewPlaying = true;
+  let moodPreviewOpen = false;
+  const previewStage = $('previewStage');
+  const moodStage = $('moodStage');
+  const visibleSamples = new WeakSet();
+  const sampleMessages = new WeakMap();
+
+  function sendSample(frame, style, mood, playing, restart) {
+    if (!style || !frame.contentWindow) return;
+    const sample = {type: 'wordpulse-style-preview', style, mood,
+      slab: S.slab_shape, reduceMotion: S.reduce_motion === 'on' || (S.reduce_motion !== 'off' && R.system_reduce_motion),
+      fontFamily: S.font_family, fontScale: S.font_scale, fontBorder: S.font_border, uppercase: S.uppercase,
+      palette: S.auto_theme === false ? [S.highlight_color, S.lyric_color, S.secondary_color] : null,
+      playing: playing && visibleSamples.has(frame) && !document.hidden};
+    const message = JSON.stringify(sample);
+    if (!restart && message === sampleMessages.get(frame)) return;
+    sampleMessages.set(frame, message);
+    frame.contentWindow.postMessage({...sample, restart}, '*');
+  }
+
+  function sendPreview(restart = false) {
+    sendSample(previewStage, previewStyle, '', previewPlaying && $('display').classList.contains('on'), restart);
+  }
+
+  function galleryStyle() {
+    return ((S.shuffle !== 'off' || S.auto_mood === 'full') && R.active_style) || S.display_style;
+  }
+
+  function renderPreviewPicker() {
+    const selected = previewStyle || galleryStyle();
+    const style = (M.styles || []).find(st => st.id === selected);
+    $('stylePreview').className = style ? 'lyric-sample sample-' + style.id.toLowerCase() : 'lyric-sample';
+    $('stylePreviewName').textContent = style?.label || '';
+    $('stylePreview').hidden = Boolean(previewStyle);
+    previewStage.hidden = !previewStyle;
+    $('playPreview').hidden = !previewStyle;
+    $('playPreview').textContent = previewPlaying ? 'Pause sample' : 'Play sample';
+    $('restartPreview').hidden = !previewStyle;
+    $('applyPreview').hidden = !previewStyle;
+    $('previewHint').hidden = !previewStyle;
+    $('styleAutomation').hidden = Boolean(previewStyle) || !$('styleAutomation').textContent;
+    $('tryStyles').disabled = !S.display_style;
+    $('tryStyles').textContent = previewStyle ? 'Close preview' : 'Try styles';
+    $('tryStyles').setAttribute('aria-pressed', Boolean(previewStyle));
+    $$('[data-style]').forEach(el => {
+      const pressed = el.dataset.style === selected;
+      el.parentElement.classList.toggle('on', pressed);
+      el.setAttribute('aria-pressed', pressed);
+    });
+  }
+
+  function renderFavorites() {
+    const favorites = S.favorite_styles || [];
+    $$('[data-favorite]').forEach(button => {
+      const selected = favorites.includes(button.dataset.favorite);
+      button.textContent = selected ? '★' : '☆';
+      button.setAttribute('aria-pressed', selected);
+    });
+  }
+
+  const styleSearch = $('styleSearch');
+  const styleGrid = $('styles');
+  const visibleStyleButtons = () => [...styleGrid.querySelectorAll('.style:not([hidden]) [data-style]')];
+
+  function filterStyles() {
+    const query = styleSearch.value.trim().toLowerCase();
+    styleGrid.querySelectorAll('.style').forEach(tile => {
+      tile.hidden = !tile.querySelector('.name').textContent.toLowerCase().includes(query);
+    });
+    $('styleSearchEmpty').hidden = !query || visibleStyleButtons().length > 0;
+  }
+
+  styleSearch.addEventListener('input', filterStyles);
+  styleSearch.addEventListener('keydown', event => {
+    if (event.key === 'Enter' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      visibleStyleButtons()[0]?.focus();
+    } else if (event.key === 'Escape' && styleSearch.value) {
+      event.stopPropagation();
+      styleSearch.value = '';
+      filterStyles();
+    }
+  });
+  styleGrid.addEventListener('keydown', event => {
+    const keys = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'];
+    if (!event.target.matches('[data-style]') || !keys.includes(event.key)) return;
+    const buttons = visibleStyleButtons();
+    const index = buttons.indexOf(event.target);
+    if (index < 0) return;
+    event.preventDefault();
+    let target;
+    if (event.key === 'Home') target = buttons[0];
+    else if (event.key === 'End') target = buttons.at(-1);
+    else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      target = buttons[index + (event.key === 'ArrowLeft' ? -1 : 1)];
+    } else {
+      const current = event.target.getBoundingClientRect();
+      const direction = event.key === 'ArrowUp' ? -1 : 1;
+      const center = current.left + current.width / 2;
+      let bestRow = Infinity, bestColumn = Infinity;
+      for (const button of buttons) {
+        const rect = button.getBoundingClientRect();
+        const row = direction * (rect.top - current.top);
+        const column = Math.abs(rect.left + rect.width / 2 - center);
+        if (row > 1 && (row < bestRow || (Math.abs(row - bestRow) < 1 && column < bestColumn))) {
+          target = button;
+          bestRow = row;
+          bestColumn = column;
+        }
+      }
+    }
+    target?.focus();
+  });
+
+  function closePreview() {
+    previewStyle = '';
+    previewPlaying = true;
+    previewStage.removeAttribute('src');
+    previewStage.title = 'Animated lyric sample';
+    renderPreviewPicker();
+    $('tryStyles').focus();
+  }
+
+  $('tryStyles').addEventListener('click', () => {
+    if (previewStyle) {
+      closePreview();
+      return;
+    }
+    previewStyle = galleryStyle();
+    previewStage.src = 'index.html?style-preview';
+    renderPreviewPicker();
+  });
+  $('playPreview').addEventListener('click', () => {
+    previewPlaying = !previewPlaying;
+    renderPreviewPicker();
+    sendPreview();
+  });
+  $('restartPreview').addEventListener('click', () => sendPreview(true));
+  $('applyPreview').addEventListener('click', async () => {
+    const selected = previewStyle;
+    if (selected && await set('display_style', selected) && previewStyle === selected) closePreview();
+  });
+  previewStage.addEventListener('load', () => {
+    sampleMessages.delete(previewStage);
+    sendPreview(true);
+  });
+  addEventListener('message', event => {
+    if (event.source !== previewStage.contentWindow || event.data?.type !== 'wordpulse-style-preview-rendered'
+        || !previewStyle || event.data.style !== previewStyle) return;
+    const style = (M.styles || []).find(st => st.id === previewStyle);
+    if (style) previewStage.title = `Animated lyric sample for ${style.label}`;
+  });
+  document.addEventListener('visibilitychange', () => { sendPreview(); sendMoodPreview(); });
+  const sampleObserver = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) visibleSamples.add(entry.target);
+      else visibleSamples.delete(entry.target);
+      if (entry.target === moodStage) sendMoodPreview();
+      else sendPreview();
+    }
+  });
+  sampleObserver.observe(previewStage);
+  sampleObserver.observe(moodStage);
+
   function openTab(b, focus) {
     tabs.forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', x === b); x.tabIndex = x === b ? 0 : -1; });
     $$('section').forEach(s => s.classList.toggle('on', s.id === b.dataset.tab));
+    $('controlCentre').scrollTop = 0;
+    sendPreview();
+    sendMoodPreview();
     if (focus) b.focus();
     if (b.dataset.tab === 'song') refresh();
   }
   tabs.forEach((b, i) => {
     b.setAttribute('role', 'tab');
+    b.id = 'tab-' + b.dataset.tab;
     b.setAttribute('aria-controls', b.dataset.tab);
     b.addEventListener('click', () => openTab(b));
     b.addEventListener('keydown', e => {
@@ -464,7 +804,7 @@
       openTab(tabs[(n + tabs.length) % tabs.length], true);
     });
   });
-  $$('section').forEach(sec => { sec.setAttribute('role', 'tabpanel'); sec.tabIndex = -1; });
+  $$('section').forEach(sec => { sec.setAttribute('role', 'tabpanel'); sec.setAttribute('aria-labelledby', 'tab-' + sec.id); sec.tabIndex = -1; });
   openTab(tabs[0]);
 
   let savedTimer;
@@ -477,7 +817,7 @@
     const a = api(); if (!a) return;
     try {
       const res = await a.set_setting(name, value);
-      if (res && res.settings) { apply(res); flashSaved(); }
+      if (res && res.settings) { apply(res); flashSaved(); return true; }
       else if (res && res.error) showError(`Couldn't change that setting (${res.error}).`);
     } catch (e) {
       showError("Couldn't change that setting. Details are in the log.");
@@ -496,38 +836,74 @@
 
   function apply(p) {
     S = p.settings || S; R = p.runtime || R; M = p.meta || M;
-    document.documentElement.style.setProperty('--hl', S.auto_theme ? '#ff2d6f' : S.highlight_color);
     $('ver').textContent = 'Version ' + (M.version || '');
     $('aboutLead').textContent = `WordPulse ${M.version || ''} — word-by-word lyrics for Windows.`;
 
     // styles
     const styles = M.styles || [];
+    const sampleClass = id => 'lyric-sample sample-' + id.toLowerCase();
     if ($('styles').childElementCount !== styles.length) {
       $('styles').innerHTML = styles.map(st => `
-        <div class="style" data-style="${st.id}" role="button" tabindex="0">
-          <div class="demo"><em>${esc(st.label)}</em></div>
-          <label><input type="checkbox" data-pool="${st.id}"> In shuffle</label>
+        <div class="style">
+          <button type="button" data-style="${esc(st.id)}">
+            <span class="${esc(sampleClass(st.id))}" aria-hidden="true"><span>feel</span><strong>the</strong><span>rhythm</span></span>
+            <span class="name">${esc(st.label)}</span>
+          </button>
+          <button type="button" class="favorite" data-favorite="${esc(st.id)}" aria-label="Favorite ${esc(st.label)}" aria-pressed="false">☆</button>
+          <label><input type="checkbox" data-pool="${esc(st.id)}" aria-label="Include ${esc(st.label)} in shuffle"> In shuffle</label>
         </div>`).join('');
-      $$('.style').forEach(el => {
-        el.addEventListener('click', e => { if (e.target.closest('label')) return; set('display_style', el.dataset.style); });
-        el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); set('display_style', el.dataset.style); } });
-      });
+      $$('[data-style]').forEach(el => el.addEventListener('click', () => {
+        if (previewStyle) {
+          if (previewStyle === el.dataset.style) return;
+          previewStyle = el.dataset.style;
+          renderPreviewPicker();
+          sendPreview(true);
+        } else {
+          set('display_style', el.dataset.style);
+        }
+      }));
       $$('[data-pool]').forEach(cb => cb.addEventListener('change', () => {
         const pool = $$('[data-pool]').filter(x => x.checked).map(x => x.dataset.pool);
         if (!pool.length) { cb.checked = true; return; }
         set('shuffle_pool', pool);
       }));
+      $$('[data-favorite]').forEach(button => button.addEventListener('click', async () => {
+        if (savingFavorites) return;
+        const id = button.dataset.favorite;
+        const styles = S.favorite_styles || [];
+        savingFavorites = true;
+        try {
+          await set('favorite_styles', styles.includes(id) ? styles.filter(value => value !== id) : [...styles, id]);
+        } finally {
+          savingFavorites = false;
+          renderFavorites();
+        }
+      }));
+      filterStyles();
     }
-    $$('.style').forEach(el => { el.classList.toggle('on', el.dataset.style === S.display_style); el.setAttribute('aria-pressed', el.dataset.style === S.display_style); });
+    renderPreviewPicker();
+    renderFavorites();
+    sendPreview();
+    const automation = $('styleAutomation');
+    automation.textContent = S.shuffle !== 'off' ? 'Shuffle is choosing the live style. Pick one to turn shuffle off.'
+      : S.auto_mood === 'full' ? 'Auto Mood is choosing the live style. Pick one to keep it and use beat effects.' : '';
+    automation.hidden = Boolean(previewStyle) || !automation.textContent;
     $$('[data-pool]').forEach(cb => cb.checked = (S.shuffle_pool || []).includes(cb.dataset.pool));
     $('styles').classList.toggle('pool-off', S.shuffle === 'off');
+    const wallpaper = S.wallpaper_folder || S.wallpaper_media;
+    const wallpaperName = wallpaper?.split(/[\\/]/).filter(Boolean).at(-1);
+    $('wallpaperSource').textContent = wallpaperName
+      ? (S.wallpaper_folder ? `Folder slideshow · ${wallpaperName}` : wallpaperName)
+      : 'Windows wallpaper and slideshow';
+    $('wallpaperInterval').hidden = !S.wallpaper_folder;
+    $('resetWallpaper').disabled = !wallpaper;
 
     // lists
     fill($('monitors'), (M.monitors || []).map((l, i) => [i, l]).concat((M.monitors || []).length > 1 || S.monitor === -1 ? [[-1, 'All displays (on the desktop)']] : []));
     fill($('fonts'), (M.fonts || []).concat(M.fonts && !M.fonts.includes(S.font_family) ? [S.font_family] : []).map(f => [f, f]));
     const players = ['auto'].concat(M.players || []);
     if (S.preferred_player && !players.includes(S.preferred_player)) players.push(S.preferred_player);
-    fill($('players'), players.map(p => [p, p === 'auto' ? 'Whatever Windows says is playing' : p.replace(/\.exe$/i, '')]));
+    fill($('players'), players.map(p => [p, p === 'auto' ? 'Windows active player' : playerName(p)]));
 
     // generic controls
     $$('[data-setting]').forEach(el => {
@@ -538,6 +914,7 @@
       else if (document.activeElement !== el) el.value = v;
     });
     $$('[data-show]').forEach(el => el.textContent = fmt(S[el.dataset.show], el.dataset.fmt));
+    document.querySelector('[data-setting="overlay_click_through"]').disabled = S.display_mode !== 'DESKTOP_OVERLAY';
     $$('#pos button[data-p]').forEach(b => { b.classList.toggle('on', b.dataset.p === S.position); b.setAttribute('aria-pressed', b.dataset.p === S.position); b.setAttribute('aria-label', b.title); });
     $$('[data-manual]').forEach(r => r.classList.toggle('disabled', !!S.auto_theme));
 
@@ -548,64 +925,257 @@
 
     // this song
     const t = M.track, ly = M.lyrics || {};
+    const songId = t?.id || '';
+    if (displayedSongId !== songId) {
+      displayedSongId = songId;
+      searchRequest++;
+      $('results').replaceChildren();
+    }
     $('songTitle').textContent = t ? t.title : 'Nothing playing';
     $('songArtist').textContent = t ? t.artist : 'Play something in Spotify or another music app.';
     const badge = ly.source === 'Tapped' ? ['Your taps', true] : ly.source === 'Loading' ? ['Finding lyrics…', false]
       : ly.source === 'None' ? ['No lyrics found', false] : ly.source === 'Offline' ? ['Offline \u2014 will retry', false] : ly.source === 'Imported' ? ['Your lyrics', true]
       : ly.word_sync ? ['Word timing', true] : ly.synced ? ['Estimated timing', false] : t ? ['No timing', false] : ['—', false];
     $('songBadge').textContent = badge[0]; $('songBadge').className = 'badge' + (badge[1] ? ' good' : '');
-    $('songOff').textContent = fmt(R.song_offset_ms || 0, 'ms');
-    $$('[data-off], #offReset, #openSync, #search, #importBtn').forEach(b => b.disabled = !t);
+    const source = {Tapped: 'Saved taps', Imported: 'Your lyrics', Demo: 'Built-in demo',
+      Offline: 'Waiting for connection', Loading: 'Searching', None: 'None found'}[ly.source] || ly.source || 'Waiting';
+    const player = playerName(t?.player || 'Windows media session');
+    const playback = {PLAYING: 'Playing', PAUSED: 'Paused', STOPPED: 'Stopped'}[t?.status];
+    const preferred = S.preferred_player || 'auto';
+    const preferredMissing = preferred !== 'auto' && ![...(M.players || []), t?.player || '']
+      .some(id => id.toLowerCase().includes(preferred.toLowerCase()));
+    const browsersOnly = (M.players || []).length > 0 && M.players.every(id => M.browser_players?.includes(id));
+    $('playerStatus').textContent = M.has_media_track
+      ? `Following ${player}.${!S.mock_mode && preferredMissing ? ` Waiting for ${playerName(preferred)}.` : ''}`
+      : S.ignore_browsers && browsersOnly && (preferred === 'auto' || preferredMissing)
+        ? 'Only browser players are available. Turn off Ignore browsers to follow them.'
+        : (M.players || []).length ? 'Windows can see a media player. Play a song in the app you want to follow.'
+        : 'Windows has no active media session. Start playback in a music app or browser.';
+    const help = !M.has_media_track ? $('playerStatus').textContent
+      : ly.source === 'None' ? 'Search for another version below or import your own lyrics.'
+      : ly.source === 'Offline' ? 'WordPulse will retry when the connection returns.'
+      : ly.lines && !ly.synced && !ly.word_sync ? 'Use Tap to sync below to add timing to these lyrics.' : '';
+    $('songHelp').textContent = help;
+    $('songHelp').hidden = !help;
+    $('songDetails').hidden = !t;
+    $('songPlayer').textContent = [player, playback].filter(Boolean).join(' · ');
+    $('songSource').textContent = source;
+    const manualOffset = (S.timing_offset_ms || 0) + (R.song_offset_ms || 0);
+    const hasManualOffset = S.timing_offset_ms || R.song_offset_ms;
+    const autoOffset = !hasManualOffset && S.experimental_audio_alignment ? R.auto_lyric_offset_ms || 0 : 0;
+    $('songTotalOffset').textContent = describeOffset(manualOffset || autoOffset);
+    const syncStatus = !S.experimental_audio_alignment ? 'Using published lyric timing'
+      : hasManualOffset ? 'Using your timing adjustment'
+      : R.auto_lyric_synced ? (autoOffset ? 'Auto-sync applied · ' + describeOffset(autoOffset) : 'Audio and timestamps agree')
+      : (ly.word_sync || ly.synced) && ly.source !== 'Tapped' ? 'Waiting for a reliable audio match' : 'Available with timed lyrics';
+    $('autoSyncStatus').textContent = syncStatus;
+    const offsetLabel = t ? describeOffset(R.song_offset_ms || 0) : '';
+    if ($('songOff').textContent !== offsetLabel) $('songOff').textContent = offsetLabel;
+    $$('[data-off], #search, #importBtn').forEach(b => b.disabled = !t);
+    $('timingStep').disabled = !t;
+    $('timingSample').hidden = !t;
+    $('offReset').disabled = !t || !R.song_offset_ms;
+    $('openSync').disabled = !t || !ly.lines || ['Loading', 'Offline', 'None'].includes(ly.source);
     $('logDir').textContent = M.log_dir || '';
     if (M.save_failed) showError("Settings can't be saved right now (is the disk full?). They apply until you quit.");
 
     // mood
     const moods = M.moods || [];
     const label = id => (moods.find(m => m.id === id) || {}).label || id;
-    $('moodNow').textContent = R.mood ? label(R.mood) : (S.auto_mood === 'off' ? 'Mood is off' : t ? 'Listening…' : '—');
-    $('moodWhy').textContent = R.mood_source === 'you' ? 'You picked this for this song.' : (R.mood_reason || (t ? 'Working it out from the first few seconds.' : 'Play something to see its mood.'));
-    const bpm = (M.beat && M.beat.bpm) || R.mood_bpm;
-    $('moodBpm').textContent = bpm ? `${Math.round(bpm)} BPM` : '— BPM';
+    $('moodStatus').dataset.moodColor = R.mood || '';
+    $('moodTrack').hidden = !t;
+    $('moodTrack').textContent = t ? [t.title, t.artist].filter(Boolean).join(' · ') : '';
+    $('moodNow').textContent = R.mood ? label(R.mood) : (S.auto_mood === 'off' ? 'Automatic mood is off' : t ? 'Detecting mood…' : 'No song selected');
+    const reason = R.mood_source === 'you' ? 'Your choice for this song' : R.mood_reason;
+    $('moodWhy').textContent = R.mood_source === 'you' && S.auto_mood !== 'full'
+      ? 'Saved for when Full is on.'
+      : [M.mood_provisional && 'Early estimate', reason].filter(Boolean).join(' · ')
+        || (S.auto_mood === 'off' ? 'Choose Full to apply mood styles.' : 'Waiting for beat, lyrics, or genre information.');
+    const beat = M.beat || {};
+    const bpm = beat.status === 'listening' && beat.confidence >= 0.2 ? beat.bpm : R.mood_bpm;
+    $('moodBpm').hidden = !bpm;
+    $('moodBpm').textContent = bpm ? `${Math.round(bpm)} BPM` : '';
     const audio = R.audio || 'off';
-    $('audioNote').textContent = audio === 'listening' ? `Listening to ${M.audio_device || 'your speakers'}.`
+    $('audioNote').textContent = audio === 'listening' ? `Analysing ${M.audio_device || 'your speakers'} on this PC.`
       : audio === 'unavailable' ? 'Beat detection is unavailable on this PC; mood uses lyrics and genre only.'
       : audio === 'error' ? 'Could not open the audio output; retrying.'
       : S.auto_mood === 'off' ? '' : 'Beat detection starts when music plays.';
-    fill($('songMood'), [['', 'Automatic']].concat(moods.map(m => [m.id, m.label])));
-    if (document.activeElement !== $('songMood')) $('songMood').value = M.song_mood || '';
-    $('songMood').disabled = !t;
-    if ($('moodStyles').childElementCount !== moods.length) {
-      $('moodStyles').innerHTML = moods.map(m => `
-        <div class="row" style="display:block">
-          <div class="lbl"><b>${esc(m.label)}</b><span>${esc(MOOD_HINT[m.id] || '')}</span></div>
-          <div class="chips">${(M.styles || []).map(st => `<button class="chip" data-mood="${m.id}" data-st="${st.id}" aria-pressed="false">${esc(st.label)}</button>`).join('')}</div>
-        </div>`).join('');
-      $$('.chip').forEach(b => b.addEventListener('click', () => {
-        const mood = b.dataset.mood;
-        const pool = [...((S.mood_styles || {})[mood] || [])];
-        const i = pool.indexOf(b.dataset.st);
-        if (i >= 0) { if (pool.length === 1) return; pool.splice(i, 1); } else pool.push(b.dataset.st);
-        set('mood_styles', Object.assign({}, S.mood_styles, { [mood]: pool }));
-      }));
+    if ($('songMood').childElementCount !== moods.length + 1) {
+      $('songMood').innerHTML = [{id: '', label: 'Automatic'}, ...moods].map(m =>
+        `<button type="button" class="chip${m.id ? ' mood-chip' : ''}" data-song-mood="${esc(m.id)}" data-mood-color="${esc(m.id)}">${esc(m.label)}</button>`).join('');
     }
-    $$('.chip').forEach(b => {
-      const on = ((S.mood_styles || {})[b.dataset.mood] || []).includes(b.dataset.st);
-      b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+    $$('[data-song-mood]').forEach(button => {
+      const selected = button.dataset.songMood === (M.song_mood || '');
+      button.classList.toggle('on', selected);
+      button.setAttribute('aria-pressed', selected);
+      button.disabled = !t;
     });
-    beatPeriod = (M.beat && M.beat.period) ? M.beat.period * 1000 : 0;
-    if (M.beat && M.beat.beat_age != null) beatLast = performance.now() - M.beat.beat_age * 1000;
+    renderMoodPool();
+    updateBeatMeter(beat);
   }
   const MOOD_HINT = { NEON: 'Fast, dense or electronic: rap, drill, EDM', BRIGHT: 'Upbeat pop and dance',
     HEAVY: 'Loud and harsh: rock, metal', SMOOTH: 'Mid-tempo R&B, soul, jazz', SOFT: 'Slow and quiet: ballads, acoustic' };
-  let beatPeriod = 0, beatLast = 0;
-  (function beatViz() {
-    const dot = $('beatDot');
-    if (dot && beatPeriod) {
-      const since = ((performance.now() - beatLast) % beatPeriod + beatPeriod) % beatPeriod;
-      dot.style.transform = `scaleX(${Math.exp(-since / 140).toFixed(3)})`;
+  let editingMood = '';
+  let savingMoodPool = false;
+  let moodPreviewPlaying = true;
+  let lastMoodSample = '';
+  let moodSampleStyle = '';
+  const poolMood = () => (M.moods || []).find(m => m.id === (editingMood || R.mood)) || M.moods?.[0];
+  const moodPool = mood => S.mood_styles?.[mood.id] || mood.default_styles || [];
+
+  function sendMoodPreview(restart = false) {
+    const mood = moodPreviewOpen && poolMood();
+    if (!mood) return;
+    const pool = moodPool(mood);
+    const style = pool.includes(moodSampleStyle) ? moodSampleStyle : pool[0];
+    const key = JSON.stringify([mood.id, style]);
+    sendSample(moodStage, style, mood.id, moodPreviewPlaying && $('mood').classList.contains('on'), restart || key !== lastMoodSample);
+    lastMoodSample = key;
+  }
+
+  function renderMoodPool() {
+    const mood = poolMood();
+    if (!mood) return;
+    const moods = M.moods || [];
+    const styles = M.styles || [];
+    const pool = moodPool(mood);
+    if ($('moodPoolPicker').childElementCount !== moods.length) {
+      $('moodPoolPicker').innerHTML = moods.map(m =>
+        `<button type="button" class="chip mood-chip" data-edit-mood="${esc(m.id)}" data-mood-color="${esc(m.id)}">${esc(m.label)}</button>`).join('');
     }
-    requestAnimationFrame(beatViz);
-  })();
+    if ($('moodStyles').childElementCount !== styles.length) {
+      $('moodStyles').innerHTML = styles.map(st =>
+        `<button type="button" class="chip" data-st="${esc(st.id)}">${esc(st.label)}</button>`).join('');
+    }
+    $$('[data-edit-mood]').forEach(b => {
+      const selected = b.dataset.editMood === mood.id;
+      b.classList.toggle('on', selected);
+      b.setAttribute('aria-pressed', selected);
+    });
+    $$('#moodStyles [data-st]').forEach(b => {
+      const included = pool.includes(b.dataset.st);
+      b.classList.toggle('on', included);
+      b.setAttribute('aria-pressed', included);
+      b.disabled = savingMoodPool || (included && pool.length === 1);
+    });
+    $('moodPoolHint').textContent = `${MOOD_HINT[mood.id]} · ${pool.length} included`;
+    const options = pool.map(id => [id, styles.find(st => st.id === id)?.label || id]);
+    fill($('moodFirst'), options);
+    $('moodFirst').value = pool[0] || '';
+    $('moodFirst').disabled = savingMoodPool || pool.length < 2;
+    $('moodRestore').disabled = savingMoodPool || pool.join() === (mood.default_styles || []).join();
+    $('moodPreview').hidden = !moodPreviewOpen;
+    $('tryMood').textContent = moodPreviewOpen ? 'Close preview' : 'Preview mood';
+    $('tryMood').setAttribute('aria-expanded', String(moodPreviewOpen));
+    $('playMood').textContent = moodPreviewPlaying ? 'Pause sample' : 'Play sample';
+    if (!pool.includes(moodSampleStyle)) moodSampleStyle = pool[0] || '';
+    fill($('moodSampleStyle'), options);
+    $('moodSampleStyle').value = moodSampleStyle;
+    $('moodSampleStyle').disabled = pool.length < 2;
+    $('defaultMoodSample').disabled = savingMoodPool || !moodSampleStyle || moodSampleStyle === pool[0];
+    const styleLabel = styles.find(s => s.id === moodSampleStyle)?.label;
+    $('moodPreviewCaption').textContent = mood.label;
+    moodStage.title = `Animated sample for ${[mood.label, styleLabel].filter(Boolean).join(' · ')}`;
+    $('applyMood').disabled = !M.track?.id || M.song_mood === mood.id;
+    sendMoodPreview();
+    $('moodPoolMode').textContent = S.shuffle !== 'off' ? 'Shuffle is choosing the style.'
+      : S.auto_mood !== 'full' ? 'Choose Full to use these styles during playback.'
+      : S.variety === 'off' ? 'WordPulse uses the default style for each mood.' : 'Variety can choose any included style.';
+  }
+
+  async function saveMoodPool(mood, pool) {
+    if (savingMoodPool || !mood || !pool.length) return;
+    editingMood = mood.id;
+    savingMoodPool = true;
+    renderMoodPool();
+    try {
+      await set('mood_styles', {...S.mood_styles, [mood.id]: pool});
+    } finally {
+      savingMoodPool = false;
+      renderMoodPool();
+    }
+  }
+
+  $('moodPoolPicker').addEventListener('click', e => {
+    const button = e.target.closest('[data-edit-mood]');
+    if (button) {
+      if (button.dataset.editMood !== poolMood()?.id) moodSampleStyle = '';
+      editingMood = button.dataset.editMood;
+      renderMoodPool();
+    }
+  });
+  $('tryMood').addEventListener('click', () => {
+    const mood = poolMood();
+    if (!mood) return;
+    moodPreviewOpen = !moodPreviewOpen;
+    moodPreviewPlaying = true;
+    if (moodPreviewOpen) {
+      editingMood = mood.id;
+      moodSampleStyle = moodPool(mood)[0] || '';
+      moodStage.src = 'index.html?style-preview';
+    } else moodStage.removeAttribute('src');
+    renderMoodPool();
+  });
+  moodStage.addEventListener('load', () => {
+    sampleMessages.delete(moodStage);
+    sendMoodPreview(true);
+  });
+  $('playMood').addEventListener('click', () => {
+    moodPreviewPlaying = !moodPreviewPlaying;
+    renderMoodPool();
+  });
+  $('moodSampleStyle').addEventListener('change', e => {
+    moodSampleStyle = e.target.value;
+    renderMoodPool();
+  });
+  function setMoodDefault(id) {
+    const mood = poolMood();
+    if (mood && moodPool(mood).includes(id)) {
+      saveMoodPool(mood, [id, ...moodPool(mood).filter(style => style !== id)]);
+    }
+  }
+  $('defaultMoodSample').addEventListener('click', () => setMoodDefault(moodSampleStyle));
+  $('applyMood').addEventListener('click', () => {
+    const mood = poolMood();
+    if (mood) setSongMood(mood.id);
+  });
+  $('moodStyles').addEventListener('click', e => {
+    const button = e.target.closest('[data-st]');
+    const mood = poolMood();
+    if (!button || !mood) return;
+    const id = button.dataset.st;
+    const pool = moodPool(mood);
+    saveMoodPool(mood, pool.includes(id) ? pool.filter(style => style !== id) : [...pool, id]);
+  });
+  $('moodFirst').addEventListener('change', e => setMoodDefault(e.target.value));
+  $('moodRestore').addEventListener('click', () => {
+    const mood = poolMood();
+    if (mood) saveMoodPool(mood, mood.default_styles || []);
+  });
+
+  let beatFrame = 0;
+  function updateBeatMeter(beat = {}) {
+    cancelAnimationFrame(beatFrame);
+    const dot = $('beatDot');
+    const reduce = S.reduce_motion === 'on' || (S.reduce_motion !== 'off' && R.system_reduce_motion);
+    if (reduce || document.hidden || !$('mood').classList.contains('on') || beat.status !== 'listening'
+        || beat.confidence < 0.2 || !beat.period || beat.beat_age == null) {
+      dot.style.transform = 'scaleX(0)';
+      return;
+    }
+    const start = performance.now(), period = beat.period * 1000;
+    const lastBeat = start - beat.beat_age * 1000;
+    function sample(now) {
+      if (now - start > 1250 || !$('mood').classList.contains('on') || document.hidden) {
+        dot.style.transform = 'scaleX(0)';
+        return;
+      }
+      const phase = (now - lastBeat) % period;
+      dot.style.transform = `scaleX(${Math.exp(-phase / 140).toFixed(3)})`;
+      beatFrame = requestAnimationFrame(sample);
+    }
+    beatFrame = requestAnimationFrame(sample);
+  }
 
   function fill(sel, items) {
     const sig = JSON.stringify(items);
@@ -636,34 +1206,90 @@
     }
   });
   $$('#pos button[data-p]').forEach(b => b.addEventListener('click', () => set('position', b.dataset.p)));
+  async function pickWallpaper(button, action) {
+    button.disabled = true;
+    try {
+      const response = await api()[action]();
+      if (response?.settings) { apply(response); flashSaved(); }
+      else if (response?.error) showError(response.error);
+    } finally {
+      button.disabled = false;
+    }
+  }
+  $('chooseWallpaper').addEventListener('click', e => pickWallpaper(e.currentTarget, 'choose_wallpaper_media'));
+  $('chooseWallpaperFolder').addEventListener('click', e => pickWallpaper(e.currentTarget, 'choose_wallpaper_folder'));
+  $('resetWallpaper').addEventListener('click', () => set('wallpaper_media', ''));
 
   // this song
-  $$('[data-off]').forEach(b => b.addEventListener('click', async () => { await api().song_offset(+b.dataset.off); refresh(); }));
-  $('offReset').addEventListener('click', async () => { await api().reset_song_offset(); refresh(); });
+  let timingSample = '', timingPolling = false;
+  async function updateTimingSample() {
+    const id = M.track?.id;
+    if (timingPolling || !id || document.hidden || !$('song').classList.contains('on')) return;
+    timingPolling = true;
+    try {
+      const sample = await api().get_timing_preview(id);
+      if (M.track?.id !== id) return;
+      const key = JSON.stringify(sample);
+      if (timingSample === key) return;
+      timingSample = key;
+      const target = $('timingSample');
+      if (sample.status !== 'line') {
+        target.textContent = sample.status === 'gap' ? 'Waiting for the next lyric…'
+          : sample.status === 'outro' ? 'No more timed lyrics.' : 'No timed lyrics to preview.';
+        return;
+      }
+      target.innerHTML = sample.words.map((word, index) =>
+        `<span${index === sample.active ? ' class="active"' : ''}>${esc(word)}</span>`).join(' ');
+    } catch (_) { /* The settings window may be closing. */ }
+    finally { timingPolling = false; }
+  }
+
+  async function changeSongTiming(delta) {
+    const id = M.track?.id;
+    if (!id) return;
+    const response = delta === undefined ? await api().reset_song_offset(id) : await api().song_offset(delta, id);
+    if (response?.error) showError(response.error);
+    await refresh();
+    updateTimingSample();
+  }
+  $$('[data-off]').forEach(b => b.addEventListener('click', () => changeSongTiming(+b.dataset.off * +$('timingStep').value)));
+  $('offReset').addEventListener('click', () => changeSongTiming());
   $('openSync').addEventListener('click', () => api().open_sync_window());
   $('search').addEventListener('click', async () => {
+    const id = M.track?.id;
+    if (!id) return;
+    const request = ++searchRequest;
     $('results').innerHTML = '<p class="note">Searching…</p>';
     const list = await api().search_lyrics($('q').value);
+    if (request !== searchRequest || M.track?.id !== id) return;
     $('results').innerHTML = list.length ? list.map(r => `
       <div class="result">
         <div class="m"><b>${esc(r.title)}</b><span>${esc(r.artist)}${r.album ? ' · ' + esc(r.album) : ''} · ${Math.floor(r.duration / 60)}:${String(Math.round(r.duration % 60)).padStart(2, '0')}</span></div>
         <span class="badge ${r.timing === 'words' ? 'good' : ''}">${r.timing === 'words' ? 'Word timing' : r.timing === 'lines' ? 'Line timing' : r.instrumental ? 'Instrumental' : 'No timing'}</span>
-        <button class="btn" data-use="${r.id}">Use</button>
+        <button class="btn" data-use="${esc(r.id)}">Use</button>
       </div>`).join('') : '<p class="note">Nothing found. Try a different search.</p>';
     $$('[data-use]').forEach(b => b.addEventListener('click', async () => {
       b.disabled = true; b.textContent = '…';
-      const ok = await api().use_lyrics(+b.dataset.use);
+      const ok = await api().use_lyrics(+b.dataset.use, id);
       b.textContent = ok ? 'In use' : 'Failed';
+      b.disabled = ok;
       refresh();
     }));
   });
   $('file').addEventListener('change', async e => {
     const f = e.target.files[0]; if (!f) return;
-    $('paste').value = await f.text();
+    const id = M.track?.id;
+    const lyrics = await f.text();
+    if (M.track?.id === id) $('paste').value = lyrics;
+    e.target.value = '';
   });
   $('importBtn').addEventListener('click', async () => {
-    const ok = await api().import_lyrics($('paste').value);
-    $('importBtn').textContent = ok ? 'Done ✓' : 'Nothing to import';
+    const id = M.track?.id;
+    const lyrics = $('paste').value;
+    if (!id || !lyrics.trim()) return;
+    const ok = await api().import_lyrics(lyrics, id);
+    if (M.track?.id !== id) return;
+    $('importBtn').textContent = ok ? 'Lyrics applied' : 'Could not apply lyrics';
     setTimeout(() => $('importBtn').textContent = 'Use these lyrics', 1500);
     refresh();
   });
@@ -676,7 +1302,17 @@
   });
   $('openLogs').addEventListener('click', () => api().open_logs());
   $('quitApp').addEventListener('click', () => { if (confirm('Quit WordPulse?')) api().quit_app(); });
-  $('songMood').addEventListener('change', async () => { const r = await api().set_song_mood($('songMood').value); if (r && r.settings) apply(r); });
+  async function setSongMood(mood) {
+    const trackId = M.track?.id;
+    if (!trackId) return;
+    const result = await api().set_song_mood(mood, trackId);
+    if (result && result.settings) apply(result);
+    else if (result?.error) { showError(result.error); refresh(); }
+  }
+  $('songMood').addEventListener('click', e => {
+    const button = e.target.closest('[data-song-mood]');
+    if (button && !button.disabled) setSongMood(button.dataset.songMood);
+  });
   $('done').addEventListener('click', () => api().close_settings());
   addEventListener('keydown', e => { if (e.key === 'Escape') api().close_settings(); });
 
@@ -686,6 +1322,7 @@
   }
   addEventListener('pywebviewready', () => {
     refresh();
+    setInterval(updateTimingSample, 150);
     setInterval(() => { if ($('mood').classList.contains('on')) refresh(); }, 1000);
     setInterval(() => { if (!$('mood').classList.contains('on')) refresh(); }, 2000);
   });

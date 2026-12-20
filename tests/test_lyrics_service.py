@@ -106,6 +106,50 @@ SYNCED = "[00:01.00] Lantern in the rain\n[00:03.00] Second line"
 PLAIN = "Lantern in the rain\nSecond line"
 
 
+def test_import_takes_precedence_over_demo_lyrics(tmp_path):
+    service = LyricsService(cache_dir=str(tmp_path))
+    assert service.get_cached_lyrics("", "") is None
+    assert service.get_cached_lyrics("Neon Tide", "") is None
+    service.import_lyrics("Neon Tide", "Low Harbor", PLAIN)
+    reopened = LyricsService(cache_dir=str(tmp_path))
+    assert reopened.get_cached_lyrics("Neon Tide", "Low Harbor").source == "Imported"
+
+
+def test_online_lookup_preserves_lyrics_imported_while_waiting(tmp_path, monkeypatch):
+    service = LyricsService(cache_dir=str(tmp_path))
+
+    def fetch(title, artist, duration):
+        service.import_lyrics(title, artist, PLAIN)
+        return SYNCED, "LRCLIB"
+
+    monkeypatch.setattr(service, "_fetch_online", fetch)
+    assert service.get_lyrics("Lantern", "Low Harbor").source == "Imported"
+    assert service.get_cached_lyrics("Lantern", "Low Harbor").source == "Imported"
+
+
+def test_prune_preserves_user_selected_lrclib_result(tmp_path, monkeypatch):
+    service = LyricsService(cache_dir=str(tmp_path))
+    monkeypatch.setattr(service, "_http_json", lambda *args, **kwargs: {"syncedLyrics": SYNCED})
+    service.use_alternative("Lantern", "Low Harbor", 123)
+    monkeypatch.setattr(service, "_fetch_online", lambda *args: (SYNCED, "LRCLIB"))
+    service.get_lyrics("Other Song", "Low Harbor")
+    assert service.prune_cache(max_files=0) == 1
+    assert service.get_cached_lyrics("Lantern", "Low Harbor").source == "LRCLIB"
+
+
+def test_lrclib_server_errors_are_not_cached_as_missing(tmp_path, monkeypatch):
+    import urllib.error
+
+    def unavailable(*args, **kwargs):
+        raise urllib.error.HTTPError("https://lrclib.net", 503, "Unavailable", {}, None)
+
+    service = LyricsService(cache_dir=str(tmp_path))
+    monkeypatch.setattr(service, "_http_json", unavailable)
+    monkeypatch.setattr(service, "_other_providers", lambda: [])
+    assert service.get_lyrics("Lantern", "Low Harbor").source == "Offline"
+    assert list(tmp_path.iterdir()) == []
+
+
 class _Down:
     def get_lrc(self, term):
         raise ConnectionError("unreachable")
@@ -203,3 +247,39 @@ def test_search_skips_results_for_other_songs(tmp_path, monkeypatch):
 
     results[:] = results[:2]                                   # only wrong songs: use none of them
     assert svc._fetch_lrclib("Lantern", "Low Harbor", 200) == (None, None, True)
+
+def test_matching_album_can_use_published_timing_for_a_shortened_player_timeline(tmp_path, monkeypatch):
+    svc = LyricsService(cache_dir=tmp_path)
+    requests = []
+    def fetch(url, **kwargs):
+        requests.append(url)
+        return {"trackName": "Lantern", "artistName": "Low Harbor", "albumName": "Harbor Record",
+                "duration": 245, "syncedLyrics": "[00:12.00] Correct release"}
+    monkeypatch.setattr(svc, "_http_json", fetch)
+    # An old title-only download should not mask the selected release.
+    svc._write_cache(svc._get_cache_path(svc._normalize_key("Lantern", "Low Harbor")),
+                     {"source": "LRCLIB", "raw_lrc": "[00:11.00] Old source"})
+    doc = svc.get_lyrics("Lantern", "Low Harbor", 239.885, "Harbor Record")
+    assert doc.lines[0].start_time == 12
+    assert len(requests) == 1 and "album_name=Harbor+Record" in requests[0]
+    assert svc.get_cached_lyrics("Lantern", "Low Harbor", "Harbor Record").lines[0].start_time == 12
+    assert svc.get_cached_lyrics("Lantern", "Low Harbor", "A Different Release") is None
+    svc.import_lyrics("Lantern", "Low Harbor", "[00:13.00] My timing")
+    assert svc.get_cached_lyrics("Lantern", "Low Harbor", "Harbor Record").lines[0].start_time == 13
+
+def test_release_timing_prefers_corroborated_uploads_without_counting_duplicates(tmp_path, monkeypatch):
+    svc = LyricsService(cache_dir=tmp_path)
+    def upload(shift, artist="Low Harbor", duration=200):
+        lyrics = "\n".join(f"[00:{i * 2 + 4 + shift:05.2f}] Original test cue {i}" for i in range(20))
+        return {"trackName": "Lantern", "artistName": artist, "albumName": "Harbor Record",
+                "duration": duration, "syncedLyrics": lyrics}
+
+    release = upload(0.7)
+    near = upload(0.08)
+    wrong_artist = upload(0.72, artist="Someone Else")
+    wrong_duration = upload(0.74, duration=203)
+    rows = [near, near, near, wrong_artist, wrong_duration]
+    monkeypatch.setattr(svc, "_http_json", lambda url, **kw: rows if "/search?" in url else release)
+    assert svc._fetch_lrclib("Lantern", "Low Harbor", 200, "Harbor Record")[0] == release["syncedLyrics"]
+    rows.extend([upload(0.04), upload(0.12)])
+    assert svc._fetch_lrclib("Lantern", "Low Harbor", 200, "Harbor Record")[0] == near["syncedLyrics"]

@@ -45,15 +45,15 @@ def word_rate(doc) -> float:
 def classify(bpm: float, confidence: float, energy: float, harshness: float,
              words_per_s: float, tags: List[str]) -> Tuple[str, float, str]:
     """Returns (mood, effective_bpm, reason)."""
-    raw = [t.lower() for t in tags]
+    raw = [" ".join(re.findall(r"\w+", t.casefold())) for t in tags]
 
     def group(terms):   # "west coast hip hop" counts as "hip hop"
-        return {t for t in raw if any(term == t or f" {term}" in f" {t}" for term in terms)}
+        phrases = [" ".join(re.findall(r"\w+", term)) for term in terms]
+        return {t for t in raw if any(f" {phrase} " in f" {t} " for phrase in phrases)}
 
     heavy, neon, soft, smooth, bright = (group(HEAVY_TAGS - {"rock"}), group(NEON_TAGS), group(SOFT_TAGS),
                                          group(SMOOTH_TAGS), group(BRIGHT_TAGS))
     rockish = bool(group({"rock"}))
-    tagset = set(raw)
     has_tempo = bpm > 0 and confidence >= 0.2
     eff = bpm if has_tempo else 0.0
     # rap is often "half time" for a beat tracker: dense words reveal the real speed
@@ -71,14 +71,22 @@ def classify(bpm: float, confidence: float, energy: float, harshness: float,
 
     if heavy or (rockish and (harshness > 0.22 or energy > 0.6)):
         return "HEAVY", eff, reason
-    if neon or words_per_s >= 3.0 or eff >= 135:
+    if neon or words_per_s >= 3.0:
         if energy >= 0.15 or not has_tempo:
             return "NEON", eff, reason
-    if soft or (eff and eff < 82 and energy < 0.5):
+    if soft:
         return "SOFT", eff, reason
-    if smooth or (eff and 82 <= eff < 108):
+    if smooth:
         return "SMOOTH", eff, reason
-    if bright or eff >= 108:
+    if bright:
+        return "BRIGHT", eff, reason
+    if eff >= 135 and energy >= 0.15:
+        return "NEON", eff, reason
+    if eff and eff < 82 and energy < 0.5:
+        return "SOFT", eff, reason
+    if 82 <= eff < 108:
+        return "SMOOTH", eff, reason
+    if eff >= 108:
         return "BRIGHT", eff, reason
     if words_per_s and words_per_s < 1.6:
         return "SOFT", eff, reason

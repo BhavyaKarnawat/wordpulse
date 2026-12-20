@@ -1,6 +1,8 @@
 """Robust JavaScript <-> Python communication bridge for pywebview."""
 import logging
 import time
+from bisect import bisect_right
+from operator import itemgetter
 from typing import Any, Callable, Dict, Optional
 from src.core.config import settings_to_dict
 from src.models.settings import DisplayMode, DisplayStyle
@@ -15,10 +17,10 @@ class UIBridge:
         self._on_mode_change: Optional[Callable[[DisplayMode], None]] = None
         self._on_always_on_top: Optional[Callable[[bool], None]] = None
         self._on_mock_toggle: Optional[Callable[[bool], None]] = None
-        self._on_seek: Optional[Callable[[float], None]] = None
-        self._on_toggle_playback: Optional[Callable[[], None]] = None
-        self._on_next_track: Optional[Callable[[], None]] = None
-        self._on_prev_track: Optional[Callable[[], None]] = None
+        self._on_seek: Optional[Callable[[float], bool]] = None
+        self._on_toggle_playback: Optional[Callable[[], bool]] = None
+        self._on_next_track: Optional[Callable[[], bool]] = None
+        self._on_prev_track: Optional[Callable[[], bool]] = None
         self._on_timing_offset_change: Optional[Callable[[int], None]] = None
         self.actions: Dict[str, Callable] = {}      # filled in by the coordinator
         self._runtime: Dict[str, Any] = {}
@@ -30,12 +32,17 @@ class UIBridge:
         self._state_version = 0
         self._cached_track: Dict[str, Any] = {}
         self._cached_lyrics: Dict[str, Any] = {}
+        self._timing_snapshot = ({}, {})
         self._cached_palette: Dict[str, Any] = {}
         self._cached_settings: Dict[str, Any] = {}
         self._current_position: float = 0.0
         self._current_status: str = "STOPPED"
         self._current_track_id: str = ""
+        self._rendered_style = ("", "")
+        self._can_seek = False
+        self._playback_rate = 1.0
         self._measured_at: float = time.monotonic()
+        self._wallpaper_cache: dict = {}
         self.last_poll: float = 0.0
 
     def set_window(self, window):
@@ -116,7 +123,7 @@ class UIBridge:
 
     # --- Methods called from Python to update internal state (NON-BLOCKING) ---
 
-    def update_snapshot(self, track_info, lyrics_doc, palette, settings):
+    def update_snapshot(self, track_info, lyrics_doc, palette, settings, *, update_playback=True):
         """Updates internal snapshot data cleanly without evaluating blocking scripts."""
         self._state_version += 1
 
@@ -128,14 +135,14 @@ class UIBridge:
             "display_artist": track_info.display_artist,
             "duration": track_info.duration,
             "position": track_info.position,
+            "playback_rate": track_info.playback_rate,
             "status": track_info.status.value,
             "thumbnail_base64": track_info.thumbnail_base64,
             "track_id": track_info.track_id,
         }
-        self._current_position = track_info.position
-        self._measured_at = time.monotonic()
-        self._current_status = track_info.status.value
-        self._current_track_id = track_info.track_id
+        if update_playback:
+            self.update_playback_position(track_info.position, track_info.status.value,
+                                          track_info.track_id, track_info.can_seek, track_info.playback_rate)
 
         lines_data = []
         for line in lyrics_doc.lines:
@@ -158,6 +165,7 @@ class UIBridge:
             "source": getattr(lyrics_doc, "source", ""),
             "lines": lines_data,
         }
+        self._timing_snapshot = (self._cached_track, self._cached_lyrics)
 
         self._cached_palette = {
             "background": palette.background,
@@ -175,11 +183,14 @@ class UIBridge:
         self._cached_settings = dict(settings_to_dict(settings), **self._runtime)
         self._state_version += 1
 
-    def update_playback_position(self, position: float, status_str: str, track_id: str):
+    def update_playback_position(self, position: float, status_str: str, track_id: str,
+                                 can_seek: bool = False, playback_rate: float = 1.0):
         """Quickly updates current playback position and state."""
         self._current_position = position
         self._current_status = status_str
         self._current_track_id = track_id
+        self._can_seek = can_seek
+        self._playback_rate = playback_rate
         self._measured_at = time.monotonic()
 
     # --- Methods called from JavaScript (async promises) ---
@@ -194,12 +205,10 @@ class UIBridge:
             "version": self._state_version,
         }
 
-    def get_playback(self) -> Dict[str, Any]:
+    def get_playback(self, heartbeat: bool = True) -> Dict[str, Any]:
         """Fast lightweight poll for playback position and track identity."""
-        self.last_poll = time.monotonic()      # the page is alive (watchdog)
-        pos = self._current_position
-        if self._current_status == "PLAYING":
-            pos += time.monotonic() - self._measured_at  # position *now*, not when last measured
+        if heartbeat:
+            self.last_poll = time.monotonic() # the main page is alive (watchdog)
         beat = None
         if self.beat_source:
             try:
@@ -208,11 +217,70 @@ class UIBridge:
                 beat = None
         return {
             "beat": beat,
-            "position": pos,
+            "position": self._playback_position(time.monotonic()),
             "status": self._current_status,
             "track_id": self._current_track_id,
+            "can_seek": self._can_seek,
+            "playback_rate": self._playback_rate,
+            "active_style": self.active_style,
             "version": self._state_version,
         }
+
+    @staticmethod
+    def lyric_offset_ms(cfg) -> int:
+        manual = cfg.get("timing_offset_ms", 0) + cfg.get("song_offset_ms", 0)
+        if cfg.get("timing_offset_ms") or cfg.get("song_offset_ms") or not cfg.get("experimental_audio_alignment", False):
+            return manual
+        return cfg.get("auto_lyric_offset_ms", 0)
+
+    def _playback_position(self, now: float) -> float:
+        if self._current_status == "PLAYING":
+            return self._current_position + (now - self._measured_at) * self._playback_rate
+        return self._current_position
+
+    def get_timing_preview(self, track_id: str) -> dict:
+        """Small live lyric sample for the song tab, independent of the page watchdog."""
+        track, lyrics = self._timing_snapshot
+        lines = lyrics.get("lines") or []
+        if not track_id or track_id != self._current_track_id or track_id != track.get("track_id"):
+            return {"status": "unavailable"}
+        if not lines or (not lyrics.get("is_synced") and not lyrics.get("has_word_sync")
+                         and not any(line["start_time"] for line in lines)):
+            return {"status": "unavailable"}
+        cfg = self._cached_settings
+        position = self._playback_position(time.monotonic())
+        position += self.lyric_offset_ms(cfg) / 1000
+        if track["duration"] > 0:
+            position = min(position, track["duration"])
+        index = bisect_right(lines, position, key=itemgetter("start_time")) - 1
+        if index < 0:
+            return {"status": "gap"}
+        line = lines[index]
+        words = line["words"]
+        last = words[-1] if words else None
+        end = last["end_time"] if last and last["end_time"] > last["start_time"] else line["end_time"]
+        if end > 0 and position >= end + 1.2:
+            if index + 1 == len(lines):
+                return {"status": "outro"}
+            if lines[index + 1]["start_time"] - end > 2.1:
+                return {"status": "gap"}
+        active = max(0, bisect_right(words, position, key=itemgetter("start_time")) - 1)
+        return {"status": "line", "words": [word["text"] for word in words] or [line["text"]], "active": active}
+
+    @property
+    def active_style(self) -> str:
+        track_id, style = self._rendered_style
+        return style if track_id == self._current_track_id else ""
+
+    def report_active_style(self, track_id: str, style: str) -> bool:
+        if track_id != self._current_track_id or not isinstance(style, str):
+            return False
+        try:
+            rendered = DisplayStyle(style)
+        except ValueError:
+            return False
+        self._rendered_style = (track_id, rendered.value)
+        return True
 
     def set_display_style(self, style_str: str) -> bool:
         try:
@@ -251,34 +319,26 @@ class UIBridge:
         return True
 
     def seek(self, position_sec: float) -> bool:
-        if self._on_seek:
-            self._on_seek(position_sec)
-        self._current_position = position_sec
-        self._measured_at = time.monotonic()
-        return True
+        return bool(self._on_seek and self._on_seek(position_sec))
 
     def toggle_playback(self) -> bool:
-        if self._on_toggle_playback:
-            self._on_toggle_playback()
-        return True
+        return bool(self._on_toggle_playback and self._on_toggle_playback())
 
     def next_track(self) -> bool:
-        if self._on_next_track:
-            self._on_next_track()
-        return True
+        return bool(self._on_next_track and self._on_next_track())
 
     def prev_track(self) -> bool:
-        if self._on_prev_track:
-            self._on_prev_track()
-        return True
+        return bool(self._on_prev_track and self._on_prev_track())
 
-    def save_word_timings(self, lines: list) -> bool:
+    def save_word_timings(self, lines: list, track_id: Optional[str] = None) -> bool:
         """From the tap-to-sync window: every line with its (partly tapped) word times."""
-        return bool(self.on_save_tapped and self.on_save_tapped(lines))
+        args = (lines,) if track_id is None else (lines, track_id)
+        return bool(self.on_save_tapped and self.on_save_tapped(*args))
 
-    def reset_word_timings(self) -> bool:
+    def reset_word_timings(self, track_id: Optional[str] = None) -> bool:
         """Forget tapped timings for the current song and go back to the source lyrics."""
-        return bool(self.on_reset_tapped and self.on_reset_tapped())
+        args = () if track_id is None else (track_id,)
+        return bool(self.on_reset_tapped and self.on_reset_tapped(*args))
 
     # --- settings window / tray actions ---
     def _act(self, name: str, *args):
@@ -322,11 +382,13 @@ class UIBridge:
     def search_lyrics(self, query: str = "") -> list:
         return self._act("search_lyrics", query) or []
 
-    def use_lyrics(self, lrclib_id: int) -> bool:
-        return bool(self._act("use_lyrics", lrclib_id))
+    def use_lyrics(self, lrclib_id: int, track_id: Optional[str] = None) -> bool:
+        args = (lrclib_id,) if track_id is None else (lrclib_id, track_id)
+        return self._act("use_lyrics", *args) is True
 
-    def import_lyrics(self, text: str) -> bool:
-        return bool(self._act("import_lyrics", text))
+    def import_lyrics(self, text: str, track_id: Optional[str] = None) -> bool:
+        args = (text,) if track_id is None else (text, track_id)
+        return self._act("import_lyrics", *args) is True
 
     def open_logs(self) -> str:
         return self._act("open_logs") or ""
@@ -334,18 +396,20 @@ class UIBridge:
     def check_updates(self) -> Dict[str, Any]:
         return self._act("check_updates") or {}
 
-    def song_offset(self, delta_ms: int) -> int:
-        return self._act("song_offset", int(delta_ms)) or 0
+    def song_offset(self, delta_ms: int, track_id: Optional[str] = None):
+        args = (int(delta_ms),) if track_id is None else (int(delta_ms), track_id)
+        return self._act("song_offset", *args) or 0
 
-    def reset_song_offset(self) -> int:
-        return self._act("reset_song_offset") or 0
+    def reset_song_offset(self, track_id: Optional[str] = None):
+        return self._act("reset_song_offset", *((track_id,) if track_id is not None else ())) or 0
 
     def exit_screensaver(self) -> bool:
         self._act("exit_screensaver")
         return True
 
-    def set_song_mood(self, mood: str) -> Dict[str, Any]:
-        return self._act("song_mood", mood) or {}
+    def set_song_mood(self, mood: str, track_id: Optional[str] = None) -> Dict[str, Any]:
+        args = (mood,) if track_id is None else (mood, track_id)
+        return self._act("song_mood", *args) or {}
 
     def welcome_action(self, name: str) -> bool:
         return bool(self._act("welcome", name))
@@ -367,16 +431,30 @@ class UIBridge:
             logging.getLogger("wordpulse").info("[perf] %s", stats)
         return True
 
-    def get_wallpaper(self) -> str:
+    def choose_wallpaper_media(self):
+        return self._act("choose_wallpaper_media")
+
+    def choose_wallpaper_folder(self):
+        return self._act("choose_wallpaper_folder")
+
+    def get_wallpaper_media(self) -> dict:
+        return self._act("wallpaper_media") or {}
+
+    def get_lyric_work_area(self, mirror_index: int = 0):
+        return self._act("lyric_work_area", mirror_index) if isinstance(mirror_index, int) else None
+
+    def get_wallpaper(self, mirror_index: int = 0) -> str:
         """The desktop wallpaper as a data URL (used behind the lyrics in desktop mode)."""
-        from src.core.desktop import wallpaper_data_url
-        if not getattr(self, "_wallpaper_cache", None):    # empty = not read yet, or reading failed
-            self._wallpaper_cache = wallpaper_data_url()
-        return self._wallpaper_cache
+        from src.core.desktop import monitor_wallpapers, wallpaper_data_url
+        rect = self._act("wallpaper_monitor", mirror_index) if isinstance(mirror_index, int) else None
+        cache = self._wallpaper_cache
+        if rect not in cache:
+            cache[rect] = wallpaper_data_url(path=monitor_wallpapers().get(rect) if rect else None)
+        return cache[rect]
 
     def forget_wallpaper(self) -> None:
         """The wallpaper changed; the next get_wallpaper reads the new one."""
-        self._wallpaper_cache = ""
+        self._wallpaper_cache = {}
 
     def adjust_timing_offset(self, delta_ms: int) -> bool:
         if self._on_timing_offset_change:

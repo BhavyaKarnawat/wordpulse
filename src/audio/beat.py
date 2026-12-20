@@ -29,6 +29,8 @@ class BeatTracker:
         self.freqs = freqs
         self.weights = np.where(freqs < 150, 3.0, np.where(freqs < 4000, 1.0, 0.5)).astype(np.float32)
         self.harsh_band = (freqs >= 2000) & (freqs < 8000)
+        self.voice_band = (freqs >= 450) & (freqs < 3500)
+        self.lyric_onsets = deque(maxlen=int(self.fps * 48))
         self.low_band = freqs < 200          # kick drum: where the beat usually lives
         self.prev = None
         n = int(self.fps * history_s)
@@ -80,6 +82,9 @@ class BeatTracker:
         # an onset shows up once it is inside the FFT window; date the frame at the window centre
         self.frame_times.append(t - (self.win / 2) / self.sr)
         self.rms_hist.append(20 * np.log10(rms))
+        mid_flux = float(np.mean(rise[self.voice_band]))
+        bass_flux = float(np.mean(rise[self.low_band]))
+        self.lyric_onsets.append((self.frame_times[-1], max(0.0, mid_flux - 0.35 * bass_flux)))
 
         total = float(np.sum(mag)) + 1e-9
         a = 0.05

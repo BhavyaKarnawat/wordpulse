@@ -1,7 +1,8 @@
 """System tray integration for WordPulse using pystray."""
 import threading
+from pathlib import Path
 from typing import Callable, Optional
-from PIL import Image, ImageDraw
+from PIL import Image
 import pystray
 from pystray import MenuItem as item, Menu
 from src.core import autostart
@@ -9,18 +10,10 @@ from src.models.settings import DisplayMode, DisplayStyle
 
 
 def create_tray_image(width: int = 64, height: int = 64) -> Image.Image:
-    """Generates a stylish dark modern audio-wave icon for the Windows system tray."""
-    img = Image.new("RGBA", (width, height), color=(0, 0, 0, 0))
-    draw = ImageDraw.Draw(img)
-
-    # Black rounded tile with a pink highlight slab and white bars (matches the lyric slab)
-    s = width / 64
-    draw.rounded_rectangle([2 * s, 2 * s, width - 2 * s, height - 2 * s], radius=14 * s, fill=(0, 0, 0, 255))
-    draw.polygon([(10 * s, 24 * s), (54 * s, 20 * s), (53 * s, 46 * s), (11 * s, 44 * s)], fill=(255, 45, 111, 255))
-    for x0, y0, y1 in [(18, 30, 38), (27, 26, 41), (36, 28, 40), (45, 31, 37)]:
-        draw.rounded_rectangle([x0 * s, y0 * s, (x0 + 4) * s, y1 * s], radius=2 * s, fill=(255, 255, 255, 255))
-
-    return img
+    """Scale the bundled WordPulse mark for the Windows tray and executable."""
+    path = Path(__file__).resolve().parents[2] / "docs" / "media" / "wordpulse-logo.png"
+    with Image.open(path) as logo:
+        return logo.convert("RGBA").resize((width, height), Image.Resampling.LANCZOS)
 
 
 class TrayApp:
@@ -65,6 +58,7 @@ class TrayApp:
     def build_menu(self) -> Menu:
         c = self.coordinator
         style_menu = Menu(*[self._style_item(st) for st in DisplayStyle])
+        favorites = Menu(lambda: (self._style_item(DisplayStyle(style)) for style in c.settings.favorite_styles))
 
         mode_menu = Menu(
             item("On the Desktop (behind icons)", self._on_mode_selected(DisplayMode.DESKTOP_WALLPAPER),
@@ -77,18 +71,22 @@ class TrayApp:
 
         offset_menu = Menu(
             item(lambda i: f"This song: {c.runtime.get('song_offset_ms', 0):+d} ms", None, enabled=False),
-            item("Earlier 100 ms  (Ctrl+Alt+←)", lambda icon, it: c.adjust_song_offset(-100)),
-            item("Later 100 ms  (Ctrl+Alt+→)", lambda icon, it: c.adjust_song_offset(100)),
-            item("Earlier 500 ms", lambda icon, it: c.adjust_song_offset(-500)),
-            item("Later 500 ms", lambda icon, it: c.adjust_song_offset(500)),
+            item("Earlier 100 ms  (Ctrl+Alt+←)", lambda icon, it: c.adjust_song_offset(100)),
+            item("Later 100 ms  (Ctrl+Alt+→)", lambda icon, it: c.adjust_song_offset(-100)),
+            item("Earlier 500 ms", lambda icon, it: c.adjust_song_offset(500)),
+            item("Later 500 ms", lambda icon, it: c.adjust_song_offset(-500)),
             item("Reset this song", lambda icon, it: c.reset_song_offset()),
         )
 
         return Menu(
             item("Settings…", lambda icon, it: c.open_settings_window(), default=True),
             Menu.SEPARATOR,
+            item("Favorite Styles", favorites),
             item("Display Style", style_menu),
             item("Display Mode", mode_menu),
+            item("Click Through Floating Lyrics", self._toggle("overlay_click_through"),
+                 checked=lambda i: c.settings.overlay_click_through,
+                 enabled=lambda i: c.settings.display_mode == DisplayMode.DESKTOP_OVERLAY),
             item("Timing", offset_menu),
             item("Sync Words for This Song…", lambda icon, it: c.open_sync_window(),
                  enabled=lambda i: c.current_track is not None),
@@ -127,9 +125,15 @@ class TrayApp:
         self.icon = pystray.Icon("WordPulse", img, "WordPulse", menu=self.build_menu())
         self.coordinator.on_status = self.set_status
         self.coordinator.on_notify = self.notify
+        self.coordinator.on_style_menu_changed = self.refresh_menu
         self._thread = threading.Thread(target=self.icon.run, daemon=True)
         self._thread.start()
 
+    def refresh_menu(self):
+        if self.icon:
+            self.icon.update_menu()
+
     def stop(self):
+        self.coordinator.on_style_menu_changed = None
         if self.icon:
             self.icon.stop()

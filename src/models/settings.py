@@ -21,6 +21,17 @@ class DisplayStyle(Enum):
     WEB = "WEB"                       # Mind-map: sung word in the middle, earlier words orbit on rings
     CODE = "CODE"                     # The line types itself out like code in an editor
     CODE_VISUAL = "CODE_VISUAL"       # Code, with each word's icon as a comment
+    PRISM = "PRISM"                   # Colour travels through the sung letters
+    MARQUEE = "MARQUEE"               # The current word pulls the line through a horizontal strip
+    CUE = "CUE"                       # A wrapped singing line with the next phrase underneath
+    JOURNAL = "JOURNAL"               # A timestamped lyric column with recent lines
+    DISPATCH = "DISPATCH"             # A conversation of timed lyric cards
+    BARREL = "BARREL"                 # Words roll across a curved grid
+    LYRIC_ALERTS = "LYRIC_ALERTS"     # Timed lyric card with a next-line alert
+    DEPARTURE = "DEPARTURE"            # Split-flap word tiles
+    RECEIPT = "RECEIPT"                # Printed lyric lines
+    WAVEFORM = "WAVEFORM"              # Phrase timing across a waveform
+    FOCUS_CARD = "FOCUS_CARD"         # One compact line card with a timing rail
 
 
 class DisplayMode(Enum):
@@ -36,10 +47,16 @@ REDUCE_MOTION = ["system", "on", "off"]
 AUTO_MOOD = ["off", "beats", "full"]
 FULLSCREEN_BG = ["black", "wallpaper", "album"]
 # each mood has a pool of styles that suit it; with Variety on, every song picks one
-DEFAULT_MOOD_STYLES = {"NEON": ["SQUEEZE", "POP", "STAMP", "INKBLOT", "CODE_VISUAL"], "BRIGHT": ["POP", "LINE", "VISUAL", "ORBIT", "WEB"], "HEAVY": ["STAMP", "SQUEEZE", "SHIP", "CODE"], "SMOOTH": ["REMOLD", "ORBIT", "LINE", "FISHEYE", "WEB", "BRANCHES"], "SOFT": ["FISHEYE", "LINE", "REMOLD", "SHIP", "CONSTELLATION", "BRANCHES"]}
+DEFAULT_MOOD_STYLES = {
+    "NEON": ["SQUEEZE", "POP", "STAMP", "INKBLOT", "CODE_VISUAL"],
+    "BRIGHT": ["POP", "LINE", "VISUAL", "ORBIT", "WEB", "PRISM"],
+    "HEAVY": ["STAMP", "SQUEEZE", "SHIP", "CODE"],
+    "SMOOTH": ["REMOLD", "ORBIT", "LINE", "FISHEYE", "WEB", "BRANCHES", "MARQUEE", "JOURNAL"],
+    "SOFT": ["FISHEYE", "LINE", "REMOLD", "SHIP", "CONSTELLATION", "BRANCHES", "CUE"],
+}
 VARIETY = ["off", "subtle", "lively"]
 FRAME_RATES = ["battery", "balanced", "smooth"]
-FULLSCREEN_LAYOUTS = ["lyrics", "player", "art"]
+FULLSCREEN_LAYOUTS = ["lyrics", "player", "split", "art"]
 
 
 @dataclass
@@ -54,6 +71,7 @@ class AppSettings:
     font_scale: float = 1.0            # overall word size
     max_width_pct: int = 78            # widest a word may get, % of screen width
     always_on_top: bool = False
+    overlay_click_through: bool = False
 
     # look
     auto_theme: bool = True            # colours from the album art ("Auto Sync")
@@ -61,18 +79,23 @@ class AppSettings:
     highlight_color: str = "#ff2d6f"
     secondary_color: str = "#9a7480"
     font_family: str = "Segoe UI Variable Display"
+    font_border: bool = True
     uppercase: bool = False
     slab_shape: str = "sharp"          # one of SLAB_SHAPES
     wall_dim: float = 0.35             # how much the wallpaper dims while words show (0..0.8)
     wall_blur: bool = False
+    wallpaper_media: str = ""
+    wallpaper_folder: str = ""
+    wallpaper_interval_s: int = 300
     album_background: bool = False     # use blurred album art behind the words
     fullscreen_bg: str = "black"       # fullscreen + screensaver background: black, wallpaper, album
-    fullscreen_layout: str = "lyrics"  # lyrics, player (now-playing card), art (cover fills the screen)
+    fullscreen_layout: str = "lyrics"  # lyrics, player, split (player and lyrics), or full-bleed art
     hd_artwork: bool = True            # look up a sharp cover for the fullscreen views (iTunes search)
 
     # motion
     shuffle: str = "off"               # one of SHUFFLE_MODES
     shuffle_pool: List[str] = field(default_factory=lambda: [s.value for s in DisplayStyle])
+    favorite_styles: List[str] = field(default_factory=list)
     motion: float = 1.0                # 0.3 (calm) .. 1.5 (lively)
     reduce_motion: str = "system"      # follow Windows, or force on/off
     battery_saver: bool = True         # drop the heavy effects on battery
@@ -89,6 +112,7 @@ class AppSettings:
     hide_on_fullscreen: bool = True    # step aside for games / fullscreen video
     hide_when_paused_s: int = 10       # fade the lyrics out this long after pausing (0 = never)
     hotkeys_enabled: bool = True
+    experimental_audio_alignment: bool = False      # Only apply well-supported audio alignment
     timing_offset_ms: int = 0          # global; per-song offsets are stored separately
     preferred_player: str = "auto"     # "auto" or part of an app id, e.g. "Spotify"
     ignore_browsers: bool = False

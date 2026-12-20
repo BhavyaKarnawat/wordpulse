@@ -6,11 +6,12 @@
 <title>Sync words</title>
 <style>
   :root {
-    --hl: #ff2d6f;
-    --bg: #0b0b0d;
-    --panel: #151518;
+    --hl: #91d8ff;
+    --cue: color-mix(in oklab, var(--hl) 48%, #e1f3ff);
+    --bg: #0c131e;
+    --panel: #182333;
     --text: #f4f4f5;
-    --dim: rgba(244, 244, 245, .42);
+    --dim: #aab9cb;
     --font: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
     --ui: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   }
@@ -26,14 +27,16 @@
   .badge.tapped { background: color-mix(in oklab, var(--hl) 22%, transparent); color: var(--hl); }
   .clock { font: 600 13px/1 var(--ui); font-variant-numeric: tabular-nums; color: var(--dim); }
 
-  main { display: grid; place-content: center; gap: 22px; padding: 18px 28px; text-align: center; cursor: pointer; }
+  main { display: grid; place-content: safe center; gap: 22px; padding: 18px 28px; text-align: center; overflow: auto; cursor: pointer; }
+  .line-nav { display: flex; justify-content: center; align-items: center; gap: 10px; }
+  .line-nav button { padding: 5px 10px; }
   .counter { font-size: 12px; color: var(--dim); letter-spacing: .04em; }
   .line { font-family: var(--font); font-weight: 800; letter-spacing: -0.02em; line-height: 1.25; }
   .line.prev, .line.next { font-size: clamp(16px, 2.4vw, 24px); color: var(--dim); font-weight: 700; }
   .line.cur { font-size: clamp(28px, 5vw, 54px); }
   .word { display: inline-block; padding: 0 .12em; margin: .06em .04em; border-radius: .14em; transition: background .12s, color .12s, transform .12s; }
-  .word.done { color: var(--hl); }
-  .word.next { background: var(--hl); color: #fff; transform: rotate(-1.5deg); }
+  .word.done { color: var(--cue); }
+  .word.next { background: var(--cue); color: #071220; transform: rotate(-1.5deg); }
   .word.pulse { animation: pulse .18s ease-out; }
   @keyframes pulse { from { transform: scale(1.18) rotate(-1.5deg); } }
   .hint { color: var(--dim); font-size: 14px; }
@@ -45,10 +48,14 @@
   input[type=range] { accent-color: var(--hl); width: 110px; }
   button { font: 600 13px var(--ui); border: 0; border-radius: 9px; padding: 9px 14px; cursor: pointer; color: var(--text); background: rgba(255,255,255,.08); }
   button:hover { background: rgba(255,255,255,.14); }
-  button.primary { background: var(--hl); color: #fff; }
+  button.primary { background: #91d8ff; color: #071220; }
   button:disabled { opacity: .4; cursor: default; }
   .toast { position: fixed; left: 50%; top: 18px; transform: translate(-50%, -10px); background: #fff; color: #111; font-weight: 600; font-size: 13px; padding: 9px 14px; border-radius: 10px; opacity: 0; transition: .25s; pointer-events: none; }
   .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  :is(button, input, main):focus-visible { outline: 2px solid #91d8ff; outline-offset: -2px; }
+  @media (prefers-reduced-motion: reduce) {
+    .word, .toast { transition: none; animation: none; transform: none; }
+  }
 </style>
 </head>
 <body>
@@ -61,28 +68,35 @@
     <span class="clock" id="clock">0:00.0</span>
   </header>
 
-  <main id="stage">
-    <div class="counter" id="counter"></div>
-    <div class="line prev" id="prev"></div>
-    <div class="line cur" id="cur"></div>
-    <div class="line next" id="next"></div>
-    <div class="hint" id="hint">Tap <kbd>Space</kbd> or click each time a word is sung.</div>
+  <main id="stage" tabindex="0" aria-label="Tap lyrics">
+    <div class="line-nav">
+      <button type="button" id="previousLine" aria-label="Previous line">↑</button>
+      <div class="counter" id="counter"></div>
+      <button type="button" id="nextLine" aria-label="Next line">↓</button>
+    </div>
+    <div class="line prev" id="prev" dir="auto"></div>
+    <div class="line cur" id="cur" dir="auto"></div>
+    <div class="line next" id="next" dir="auto"></div>
+    <div class="hint" id="hint">Select a word to correct it. Press Space when it is sung.</div>
   </main>
 
   <footer>
     <div class="keys">
       <span><kbd>Space</kbd> tap word</span>
       <span><kbd>Backspace</kbd> undo</span>
-      <span><kbd>↓</kbd> skip line</span>
+      <span><kbd>↑</kbd> <kbd>↓</kbd> lines</span>
+      <span><kbd>←</kbd> <kbd>→</kbd> words</span>
       <span><kbd>Home</kbd> jump to now</span>
     </div>
     <label title="Taps usually land a little after the word starts; this shifts them earlier.">
       Reaction <input type="range" id="react" min="0" max="300" step="10" value="120"> <span id="reactVal">120 ms</span>
     </label>
+    <button type="button" id="btnTap" disabled>Tap word</button>
+    <button type="button" id="btnUndo" disabled>Undo tap</button>
     <button id="btnReset" title="Forget your taps for this song">Reset to source</button>
     <button class="primary" id="btnSave" disabled>Save</button>
   </footer>
-  <div class="toast" id="toast"></div>
+  <div class="toast" id="toast" role="status"></div>
 
 <script>
 (function () {
@@ -94,12 +108,21 @@
   let li = 0, wi = 0;      // next word to tap
   let history = [];        // [{li, wi, prev}] for undo
   let trackKey = '';
+  let clockTrack = '';
+  let lyricsKey = '';
   let version = -1;
   let basePos = 0, baseTime = performance.now(), playing = false;
+  let playbackRate = 1;
   let reactMs = 120;
+  let offset = 0;
+  let untimed = false;
+  let saving = false;
 
-  const fmt = t => { t = Math.max(0, t); const m = Math.floor(t / 60); return `${m}:${(t % 60).toFixed(1).padStart(4, '0')}`; };
-  const now = () => basePos + (playing ? (performance.now() - baseTime) / 1000 : 0);
+  const fmt = t => {
+    const tenths = Math.round(Math.max(0, t) * 10);
+    return `${Math.floor(tenths / 600)}:${((tenths % 600) / 10).toFixed(1).padStart(4, '0')}`;
+  };
+  const now = () => basePos + (playing ? (performance.now() - baseTime) * playbackRate / 1000 : 0);
   const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 
   function toast(msg) {
@@ -108,39 +131,50 @@
   }
 
   function tappedCount() { return lines.reduce((n, l) => n + l.words.filter(w => w.tapped).length, 0); }
+  function missingLines() { return untimed ? lines.filter(l => !l.words.some(w => w.tapped)).length : 0; }
 
   function jumpToNow() {
-    const p = now();
-    // lyrics without any timing (pasted text): start at the first line you haven't tapped
-    if (lines.length && lines.every(l => !l.start_time)) {
-      li = Math.max(0, lines.findIndex(l => !l.words.some(w => w.tapped)));
-      wi = 0; render(); return;
+    const p = now() + offset;
+    if (untimed) {
+      const target = lines.findIndex(l => !l.words.some(w => w.tapped));
+      li = target < 0 ? lines.length : target;
+      wi = 0;
+    } else {
+      li = lines.findIndex(l => l.words.some(w => w.start_time >= p - 0.4));
+      if (li < 0) li = lines.length;
+      wi = lines[li]?.words.findIndex(w => w.start_time >= p - 0.4) ?? 0;
     }
-    let target = lines.findIndex(l => l.start_time > p - 0.4);
-    if (target < 0) target = Math.max(0, lines.length - 1);
-    // if we're inside a line that hasn't started its first word yet, start there
-    li = target; wi = 0;
     render();
   }
 
   function render() {
     const line = lines[li];
+    const remaining = missingLines();
     $('counter').textContent = lines.length ? `Line ${Math.min(li + 1, lines.length)} of ${lines.length}` : '';
     $('prev').textContent = li > 0 ? lines[li - 1].text : '';
     $('next').textContent = li + 1 < lines.length ? lines[li + 1].text : '';
     if (!line) {
-      $('cur').innerHTML = lines.length ? 'All done — press <b>Save</b>.' : 'No synced lyrics for this song yet.';
+      $('cur').innerHTML = !lines.length ? 'No lyrics available to sync.'
+        : remaining ? 'Use <b>Home</b> to find an untimed line.' : 'All done — press <b>Save</b>.';
     } else {
       $('cur').innerHTML = line.words.map((w, k) =>
-        `<span class="word ${k < wi ? 'done' : ''} ${k === wi ? 'next' : ''}" data-k="${k}">${esc(w.text)}</span>`).join(' ');
+        `<span class="word ${w.tapped ? 'done' : ''} ${k === wi ? 'next' : ''}" data-k="${k}">${esc(w.text)}</span>`).join(' ');
     }
-    $('btnSave').disabled = tappedCount() === 0;
+    $('previousLine').disabled = saving || li === 0;
+    $('nextLine').disabled = saving || li + 1 >= lines.length;
+    $('btnTap').disabled = saving || !line || clockTrack !== trackKey;
+    $('btnUndo').disabled = saving || !history.length;
+    $('btnSave').disabled = saving || tappedCount() === 0 || remaining > 0;
+    $('btnReset').disabled = saving || !trackKey;
+    $('hint').textContent = remaining
+      ? `Tap at least one word in each line before saving. ${remaining} left.`
+      : 'Select a word to correct it. Press Space when it is sung.';
   }
 
   function tap() {
     const line = lines[li];
-    if (!line) return;
-    const t = Math.max(0, now() - reactMs / 1000);
+    if (saving || !line || !trackKey || clockTrack !== trackKey) return;
+    const t = Math.max(0, now() + offset - reactMs * (playing ? playbackRate : 1) / 1000);
     const w = line.words[wi];
     history.push({ li, wi, prev: { start_time: w.start_time, tapped: !!w.tapped, line_start: line.start_time } });
     w.start_time = t;
@@ -154,6 +188,7 @@
   }
 
   function undo() {
+    if (saving) return;
     const h = history.pop();
     if (!h) return;
     li = h.li; wi = h.wi;
@@ -164,16 +199,42 @@
     render();
   }
 
-  function skipLine() {
-    if (li < lines.length) { li++; wi = 0; render(); }
+  function moveLine(step) {
+    if (saving || !lines.length) return;
+    const target = Math.max(0, Math.min(lines.length - 1, li + step));
+    if (target === li) return;
+    li = target;
+    wi = 0;
+    render();
+  }
+
+  function selectWord(index) {
+    if (saving || !lines[li]) return;
+    wi = Math.max(0, Math.min(lines[li].words.length - 1, index));
+    render();
   }
 
   async function save() {
     const a = api();
-    if (!a || tappedCount() === 0) return;
-    const ok = await a.save_word_timings(lines);
+    if (!a || !trackKey || saving || tappedCount() === 0 || missingLines()) return;
+    const key = trackKey;
+    const count = tappedCount();
+    const edits = lines.flatMap((line, row) => line.words.flatMap((word, column) =>
+      word.tapped ? [{row, column, text: word.text, start: word.start_time}] : []));
+    saving = true;
+    render();
+    const ok = await a.save_word_timings(lines, key).catch(() => false);
+    const saved = ok && key === trackKey ? await a.get_state().catch(() => null) : null;
+    saving = false;
+    render();
+    if (key !== trackKey) return;
     if (ok) {
-      toast(`Saved ${tappedCount()} tapped words`);
+      const savedLines = saved?.track?.track_id === key ? saved.lyrics?.lines : null;
+      const adjusted = edits.filter(edit => {
+        const word = savedLines?.[edit.row]?.words?.[edit.column];
+        return word?.text === edit.text && Math.abs(word.start_time - edit.start) > 0.011;
+      }).length;
+      toast(adjusted ? `Saved ${count} taps. ${adjusted} adjusted to keep words in order.` : `Saved ${count} taps.`);
       $('badge').textContent = 'Your taps'; $('badge').className = 'badge tapped';
       history = [];
     } else toast('Could not save — is the song still playing?');
@@ -181,27 +242,40 @@
 
   async function reset() {
     const a = api();
-    if (!a) return;
+    if (!a || !trackKey || saving) return;
     if (!confirm('Forget your tapped timings for this song?')) return;
-    await a.reset_word_timings();
+    const key = trackKey;
+    saving = true;
+    render();
+    const ok = await a.reset_word_timings(key).catch(() => false);
+    saving = false;
+    render();
+    if (key !== trackKey) return;
+    if (!ok) { toast('Could not reset timings for this song'); return; }
+    lyricsKey = '';
     version = -1;   // reload on next poll
     toast('Back to the source lyrics');
   }
 
   function loadState(st) {
     const t = st.track || {};
-    const key = (t.artist || '') + ' - ' + (t.title || '');
+    const key = t.track_id || '';
+    offset = ((st.settings?.timing_offset_ms || 0) + (st.settings?.song_offset_ms || 0)) / 1000;
     $('title').textContent = t.title || 'Waiting for a song…';
     $('artist').textContent = t.artist || '';
     if (st.palette && st.palette.highlight) document.documentElement.style.setProperty('--hl', st.palette.highlight);
     const doc = st.lyrics || {};
     const src = (doc.source || '').toLowerCase();
-    $('badge').textContent = src === 'tapped' ? 'Your taps' : doc.has_word_sync ? 'Word timing from source' : doc.is_synced ? 'Estimated word timing' : 'No timing yet — tap every word';
+    $('badge').textContent = src === 'tapped' ? 'Your taps' : doc.has_word_sync ? 'Word timing from source' : doc.is_synced ? 'Estimated word timing' : 'Untimed lyrics';
     $('badge').className = 'badge' + (src === 'tapped' ? ' tapped' : '');
-    // only reset the tapping session when the song changes
-    if (key !== trackKey) {
+    const availableLines = ['loading', 'none', 'offline'].includes(src) ? [] : (doc.lines || []);
+    const nextLyricsKey = JSON.stringify([src, availableLines]);
+    // Settings updates also bump the version, so compare the lyrics before resetting edits.
+    if (key !== trackKey || nextLyricsKey !== lyricsKey) {
       trackKey = key;
-      lines = (doc.lines || []).filter(l => l.words && l.words.length).map(l => ({
+      lyricsKey = nextLyricsKey;
+      untimed = !doc.is_synced;
+      lines = availableLines.filter(l => l.words && l.words.length).map(l => ({
         text: l.text, start_time: l.start_time,
         words: l.words.map(w => ({ text: w.text, start_time: w.start_time, tapped: false })),
       }));
@@ -215,34 +289,65 @@
     const a = api();
     if (!a) return;
     try {
-      const pb = await a.get_playback();
-      if (pb.version !== version) {
-        const st = await a.get_state();
-        version = st.version;
-        loadState(st);
-      }
-      const drift = pb.position - now();
-      if (!playing || pb.status !== 'PLAYING' || Math.abs(drift) > 0.5) basePos = pb.position;
-      else basePos = now() + drift * 0.15;
+      const pb = await a.get_playback(false);
+      const trackChanged = clockTrack !== pb.track_id;
+      clockTrack = pb.track_id;
+      const position = now();
+      const drift = pb.position - position;
+      const rate = pb.playback_rate || 1;
+      if (trackChanged || !playing || pb.status !== 'PLAYING' || rate !== playbackRate || Math.abs(drift) > 0.5) basePos = pb.position;
+      else basePos = position + drift * 0.15;
       baseTime = performance.now();
       playing = pb.status === 'PLAYING';
+      playbackRate = rate;
+      if (pb.version !== version) {
+        const st = await a.get_state();
+        if ((st.track?.track_id || '') === pb.track_id) {
+          version = st.version;
+          loadState(st);
+        }
+      }
+      if (trackChanged) render();
     } catch (_) {}
   }
 
-  (function clock() { $('clock').textContent = fmt(now()); requestAnimationFrame(clock); })();
+  (function clock() {
+    const text = fmt(now());
+    if ($('clock').textContent !== text) $('clock').textContent = text;
+    requestAnimationFrame(clock);
+  })();
 
-  $('stage').addEventListener('click', tap);
+  $('stage').addEventListener('click', event => {
+    if (event.target.closest('button')) return;
+    const word = event.target.closest('[data-k]');
+    if (word) {
+      $('stage').focus();
+      selectWord(Number(word.dataset.k));
+    } else tap();
+  });
+  $('previousLine').addEventListener('click', () => { moveLine(-1); $('stage').focus(); });
+  $('nextLine').addEventListener('click', () => { moveLine(1); $('stage').focus(); });
+  $('btnTap').addEventListener('click', () => { tap(); $('stage').focus(); });
+  $('btnUndo').addEventListener('click', () => { undo(); $('stage').focus(); });
   $('btnSave').addEventListener('click', save);
   $('btnReset').addEventListener('click', reset);
   $('react').addEventListener('input', e => { reactMs = +e.target.value; $('reactVal').textContent = reactMs + ' ms'; });
   addEventListener('keydown', e => {
-    if (e.code === 'Space') { e.preventDefault(); tap(); }
+    if (e.target.closest?.('button, input, select, textarea')) return;
+    if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) tap(); }
     else if (e.key === 'Backspace') { e.preventDefault(); undo(); }
-    else if (e.key === 'ArrowDown' || e.key === 'Enter') { e.preventDefault(); skipLine(); }
+    else if (e.key === 'ArrowDown' || e.key === 'Enter') { e.preventDefault(); moveLine(1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); moveLine(-1); }
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault(); selectWord(wi + (e.key === 'ArrowLeft' ? -1 : 1));
+    }
     else if (e.key === 'Home') { e.preventDefault(); jumpToNow(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
   });
-  addEventListener('pywebviewready', () => { poll(); setInterval(poll, 100); });
+  addEventListener('pywebviewready', async function refresh() {
+    await poll();
+    setTimeout(refresh, 100);
+  });
 })();
 </script>
 

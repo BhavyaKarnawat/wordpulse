@@ -66,6 +66,31 @@ def test_parse_plain_text():
     assert len(doc.lines) == 3
     assert doc.lines[0].text == "Hold on to the light?"
 
+
+@pytest.mark.parametrize(("text", "units"), [
+    ("夜空、光る", ["夜", "空、", "光", "る"]),
+    ("きょうはミュージック", ["きょ", "う", "は", "ミュー", "ジ", "ッ", "ク"]),
+    ("月光好美！", ["月", "光", "好", "美！"]),
+    ("光る blue sky", ["光", "る", "blue", "sky"]),
+])
+def test_unspaced_han_and_kana_get_timing_units(text, units):
+    parser = LRCParser()
+    plain = parser.parse(text)
+    timed = parser.parse(f"[00:01] {text}\n[00:04] 次")
+    assert plain.lines[0].text == timed.lines[0].text == text
+    assert [word.text for word in plain.lines[0].words] == units
+    assert [word.text for word in timed.lines[0].words] == units
+    starts = [word.start_time for word in timed.lines[0].words]
+    assert starts == sorted(set(starts))
+    assert not timed.has_word_sync
+
+
+def test_enhanced_japanese_keeps_source_units_and_exact_timestamps():
+    doc = LRCParser().parse("[00:01.00] <00:01.00> 夜空 <00:02.25> 光る")
+    assert doc.has_word_sync
+    assert doc.lines[0].text == "夜空光る"
+    assert [(word.text, word.start_time) for word in doc.lines[0].words] == [("夜空", 1), ("光る", 2.25)]
+
 def test_syllable_interpolator_weights():
     interpolator = SyllableInterpolator()
     count_short = interpolator.estimate_syllables("hi")
@@ -114,3 +139,11 @@ def test_line_synced_words_keep_singer_pace():
     # dense lines still use most of their slot
     dense = doc.lines[0]
     assert dense.words[-1].end_time > dense.start_time + 1.2
+
+
+def test_lrc_offset_applies_to_lines_and_words_even_after_the_lyrics():
+    doc = LRCParser().parse("[00:02.00]<00:02.20>One <00:02.90>two\n[00:04.00]Three\n[offset:+750]")
+    assert [line.start_time for line in doc.lines] == [1.25, 3.25]
+    assert [word.start_time for word in doc.lines[0].words] == [1.45, 2.15]
+    delayed = LRCParser().parse("[offset:-200]\n[00:02.00]Late")
+    assert delayed.lines[0].start_time == 2.2

@@ -3,7 +3,13 @@
 
 #define AppName "WordPulse"
 #ifndef AppVersion
-  #define AppVersion "1.0.2"
+  #define AppVersion "1.1.0"
+#endif
+#ifndef AppBinary
+  #define AppBinary "..\dist\WordPulse.exe"
+#endif
+#ifndef AppIcon
+  #define AppIcon "..\build\wordpulse\wordpulse.ico"
 #endif
 
 [Setup]
@@ -17,7 +23,7 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 OutputDir=..\dist
 OutputBaseFilename=WordPulse-Setup-{#AppVersion}
-SetupIconFile=..\assets\wordpulse.ico
+SetupIconFile={#AppIcon}
 UninstallDisplayIcon={app}\WordPulse.exe
 Compression=lzma2
 SolidCompression=yes
@@ -30,9 +36,9 @@ Name: "autostart"; Description: "Start WordPulse when I sign in to Windows"
 Name: "screensaver"; Description: "Use WordPulse as my screensaver"; Flags: unchecked
 
 [Files]
-Source: "..\dist\WordPulse.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#AppBinary}"; DestDir: "{app}"; Flags: ignoreversion
 ; the screensaver is the same program under another name: Inno stores the file once
-Source: "..\dist\WordPulse.exe"; DestDir: "{app}"; DestName: "WordPulse.scr"; Flags: ignoreversion
+Source: "{#AppBinary}"; DestDir: "{app}"; DestName: "WordPulse.scr"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\WordPulse.exe"

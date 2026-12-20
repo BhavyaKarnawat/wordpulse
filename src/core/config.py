@@ -85,12 +85,18 @@ def coerce(name: str, value: Any, current: Any) -> Any:
         if not pool:
             raise ValueError(name)
         return pool
+    if name == "favorite_styles":
+        if not isinstance(value, list):
+            raise ValueError(name)
+        known = DisplayStyle.__members__
+        return list(dict.fromkeys(known[v.upper()].value for v in value
+                                  if isinstance(v, str) and v.upper() in known))
     if isinstance(current, bool):
         return bool(value)
     if isinstance(current, int):
         v = int(value)
         limits = {"monitor": (-1, 16), "max_width_pct": (30, 95), "hide_when_paused_s": (0, 3600),
-                  "timing_offset_ms": (-5000, 5000)}
+                  "timing_offset_ms": (-5000, 5000), "wallpaper_interval_s": (60, 3600)}
         lo, hi = limits.get(name, (-10**6, 10**6))
         return max(lo, min(hi, v))
     if isinstance(current, float):
@@ -99,6 +105,10 @@ def coerce(name: str, value: Any, current: Any) -> Any:
                   "wall_dim": (0.0, 0.8), "motion": (0.3, 1.5), "beat_strength": (0.0, 1.5)}
         lo, hi = limits.get(name, (-1e9, 1e9))
         return max(lo, min(hi, v))
+    if name in ("wallpaper_media", "wallpaper_folder"):
+        if not isinstance(value, str) or (value and not Path(value).is_absolute()):
+            raise ValueError(name)
+        return value
     if isinstance(current, str):
         return str(value)[:200]
     return value
@@ -119,8 +129,9 @@ class ConfigStore:
     @staticmethod
     def _read(path: Path, default):
         try:
-            return json.loads(path.read_text(encoding="utf-8"))
-        except Exception:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else default
+        except (OSError, ValueError):
             return default
 
     def _write(self, path: Path, data) -> None:
@@ -138,7 +149,11 @@ class ConfigStore:
                 setattr(s, f.name, coerce(f.name, saved[f.name], getattr(s, f.name)))
             except Exception:
                 pass   # an unknown or broken value keeps the default
-        if saved and int(saved.get("settings_version", 1) or 1) < 2:
+        try:
+            version = int(saved.get("settings_version", 1) or 1)
+        except (TypeError, ValueError, OverflowError):
+            version = AppSettings().settings_version
+        if saved and version < 2:
             # v1 saved "never hide when paused" as the default; the default is now 10 s
             if not saved.get("hide_when_paused_s"):
                 s.hide_when_paused_s = AppSettings().hide_when_paused_s
@@ -174,28 +189,36 @@ class ConfigStore:
         return f"{artist} - {title}".strip().lower()
 
     def get_song_offset(self, title: str, artist: str) -> int:
-        return int(self.song_offsets.get(self.song_key(title, artist), 0))
+        try:
+            return coerce("timing_offset_ms", self.song_offsets.get(self.song_key(title, artist), 0), 0)
+        except (TypeError, ValueError, OverflowError):
+            return 0
 
     def get_song_mood(self, title: str, artist: str) -> str:
-        return self.song_moods.get(self.song_key(title, artist), "")
+        mood = self.song_moods.get(self.song_key(title, artist), "")
+        return mood if isinstance(mood, str) else ""
 
     def set_song_mood(self, title: str, artist: str, mood: str) -> str:
         key = self.song_key(title, artist)
-        if mood:
-            self.song_moods[key] = mood
-        else:
-            self.song_moods.pop(key, None)
         with self._lock:
-            self._write(self.moods_path, self.song_moods)
+            updated = dict(self.song_moods)
+            if mood:
+                updated[key] = mood
+            else:
+                updated.pop(key, None)
+            self._write(self.moods_path, updated)
+            self.song_moods = updated
         return mood
 
     def set_song_offset(self, title: str, artist: str, ms: int) -> int:
         ms = max(-5000, min(5000, int(ms)))
         key = self.song_key(title, artist)
-        if ms == 0:
-            self.song_offsets.pop(key, None)
-        else:
-            self.song_offsets[key] = ms
         with self._lock:
-            self._write(self.offsets_path, self.song_offsets)
+            updated = dict(self.song_offsets)
+            if ms == 0:
+                updated.pop(key, None)
+            else:
+                updated[key] = ms
+            self._write(self.offsets_path, updated)
+            self.song_offsets = updated
         return ms

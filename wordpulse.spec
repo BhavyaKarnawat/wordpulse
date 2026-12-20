@@ -1,8 +1,16 @@
 # PyInstaller spec for WordPulse -> dist/WordPulse.exe (single file, no console window)
 # Build with:  powershell -ExecutionPolicy Bypass -File build.ps1
+from pathlib import Path
+import sys
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 
-datas = [("src/ui", "src/ui")]
+sys.path.insert(0, str(Path(SPECPATH).resolve()))
+from src.core.tray import create_tray_image
+
+icon = Path(workpath) / "wordpulse.ico"
+create_tray_image(256, 256).save(icon, sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+
+datas = [("src/ui", "src/ui"), ("docs/media/wordpulse-logo.png", "docs/media")]
 binaries = []
 hiddenimports = [
     "pystray._win32",
@@ -42,7 +50,7 @@ exe = EXE(
     a.datas,
     [],
     name="WordPulse",
-    icon="assets/wordpulse.ico",
+    icon=str(icon),
     console=False,
     upx=False,
     runtime_tmpdir=None,

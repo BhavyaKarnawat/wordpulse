@@ -20,6 +20,8 @@ class TrackInfo:
     status: PlaybackStatus = PlaybackStatus.STOPPED
     app_name: str = ""
     thumbnail_base64: str = ""
+    can_seek: bool = False
+    playback_rate: float = 1.0
 
     @property
     def is_playing(self) -> bool:

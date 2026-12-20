@@ -1,5 +1,6 @@
 """Parser for standard LRC, Enhanced Syllable LRC, and plain lyrics."""
 import re
+from unicodedata import category
 from typing import List, Optional, Tuple
 from src.models.lyrics import LyricLine, LyricWord, LyricsDocument
 from src.core.interpolator import SyllableInterpolator
@@ -11,6 +12,42 @@ class LRCParser:
     LINE_TAG_REGEX = re.compile(r"^\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\](.*)$")
     WORD_TAG_REGEX = re.compile(r"<(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?>\s*([^<]*)")
     META_TAG_REGEX = re.compile(r"^\[(ti|ar|al|au|by|offset|length):([^\]]+)\]", re.IGNORECASE)
+    HAN_OR_KANA = re.compile(r"([\u3041-\u3096\u30a1-\u30fa\u3400-\u4dbf\u4e00-\u9fff"
+                             r"\uf900-\ufaff\U00020000-\U000323af])")
+    KANA_CONTINUATIONS = "ぁぃぅぇぉゃゅょゎァィゥェォャュョヮー"
+
+    @classmethod
+    def _timing_units(cls, text: str) -> list[str]:
+        """Give unspaced Han and kana lyrics practical units for estimates and taps."""
+        result = []
+        for chunk in text.split():
+            if not cls.HAN_OR_KANA.search(chunk):
+                result.append(chunk)
+                continue
+            units: list[str] = []
+            for token in filter(None, cls.HAN_OR_KANA.split(chunk)):
+                while units and token and (
+                    category(token[0]).startswith("M") or token[0] in cls.KANA_CONTINUATIONS
+                    or token[0] in "、。！？…」』）】"
+                ):
+                    units[-1] += token[0]
+                    token = token[1:]
+                if token:
+                    units.append(token)
+            result.extend(units)
+        return result
+
+    @classmethod
+    def _join_enhanced(cls, words: list[tuple[float, str]]) -> str:
+        pieces = []
+        previous_cjk = False
+        for _, text in words:
+            cjk = bool(cls.HAN_OR_KANA.search(text))
+            if pieces and not (previous_cjk and cjk):
+                pieces.append(" ")
+            pieces.append(text)
+            previous_cjk = cjk
+        return "".join(pieces)
 
     def __init__(self, interpolator: Optional[SyllableInterpolator] = None):
         self.interpolator = interpolator or SyllableInterpolator()
@@ -34,6 +71,7 @@ class LRCParser:
         has_word_sync = False
         meta_title = title
         meta_artist = artist
+        offset_seconds = 0.0
 
         for raw_line in lines_raw:
             raw_line = raw_line.strip()
@@ -48,6 +86,8 @@ class LRCParser:
                     meta_title = val
                 elif tag == "ar" and not meta_artist:
                     meta_artist = val
+                elif tag == "offset" and re.fullmatch(r"[+-]?\d{1,9}", val):
+                    offset_seconds = int(val) / 1000
                 continue
 
             # Check line timestamp [mm:ss.xx]
@@ -74,7 +114,7 @@ class LRCParser:
                         enhanced_words.append((w_start, w_text))
 
                     # Reconstruct clean line text
-                    clean_line_text = " ".join(w[1] for w in enhanced_words)
+                    clean_line_text = self._join_enhanced(enhanced_words)
                     parsed_entries.append({
                         "start_time": start_sec,
                         "text": clean_line_text,
@@ -100,6 +140,15 @@ class LRCParser:
         # Sort synced lines chronologically
         if is_synced:
             parsed_entries.sort(key=lambda x: x["start_time"] if x["start_time"] is not None else 0.0)
+            if offset_seconds:
+                for entry in parsed_entries:
+                    if entry["start_time"] is not None:
+                        entry["start_time"] = max(0.0, entry["start_time"] - offset_seconds)
+                    if entry["enhanced_words"]:
+                        entry["enhanced_words"] = [
+                            (max(0.0, start - offset_seconds), text)
+                            for start, text in entry["enhanced_words"]
+                        ]
 
         # Assemble LyricLine objects with end times and interpolated words
         lines: List[LyricLine] = []
@@ -108,10 +157,11 @@ class LRCParser:
         # Learn the singer's pace from line-synced lines so estimated words keep up
         pace_samples = []
         for i, entry in enumerate(parsed_entries):
-            if entry["start_time"] is None or entry["enhanced_words"]:
+            if entry["enhanced_words"]:
                 continue
-            if i + 1 < num_entries and parsed_entries[i + 1]["start_time"] is not None:
-                pace_samples.append((entry["text"].split(), entry["start_time"], parsed_entries[i + 1]["start_time"]))
+            entry["units"] = self._timing_units(entry["text"])
+            if entry["start_time"] is not None and i + 1 < num_entries and parsed_entries[i + 1]["start_time"] is not None:
+                pace_samples.append((entry["units"], entry["start_time"], parsed_entries[i + 1]["start_time"]))
         pace = self.interpolator.estimate_pace(pace_samples)
 
         for i, entry in enumerate(parsed_entries):
@@ -121,7 +171,7 @@ class LRCParser:
 
             if line_start is None:
                 # Unsynced line
-                words = [LyricWord(text=w, start_time=0.0, end_time=0.0) for w in line_text.split()]
+                words = [LyricWord(text=w, start_time=0.0, end_time=0.0) for w in entry["units"]]
                 lines.append(LyricLine(
                     text=line_text,
                     start_time=0.0,
@@ -153,8 +203,7 @@ class LRCParser:
                     ))
             else:
                 # Interpolate word timings for standard LRC
-                raw_words = line_text.split()
-                words = self.interpolator.interpolate(raw_words, line_start, line_end, pace=pace)
+                words = self.interpolator.interpolate(entry["units"], line_start, line_end, pace=pace)
 
             lines.append(LyricLine(
                 text=line_text,
